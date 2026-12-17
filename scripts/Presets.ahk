@@ -405,7 +405,7 @@ PresetToIniText(p) {
 
 PresetsToIniText(list, withExtras := true) {
     global Taskbar_AutoHide_Enabled, LongIdle_Off_Enabled, LongIdle_Off_Min, LongIdle_Off_Monitors, Run_As_Admin
-    global Browser_Dim_Enabled, Browser_Dim_Percent, Browser_Dim_Delay_Sec, Browser_Dim_VideoOnly, Browser_Dim_FallbackH
+    global Browser_Dim_Enabled, Browser_Dim_Percent, Browser_Dim_Delay_Sec, Browser_Dim_VideoOnly, Browser_Dim_FallbackH, Browser_Dim_Fade_Ms
     out := ""
     if withExtras {
         out .= "[Extras]`n"
@@ -419,6 +419,7 @@ PresetsToIniText(list, withExtras := true) {
         out .= "BrowserDimDelay=" Browser_Dim_Delay_Sec "`n"
         out .= "BrowserDimVideoOnly=" (Browser_Dim_VideoOnly ? 1 : 0) "`n"
         out .= "BrowserDimFallbackH=" Browser_Dim_FallbackH "`n"
+        out .= "BrowserDimFadeMs=" Browser_Dim_Fade_Ms "`n"
     }
     for p in list {
         out .= PresetToIniText(p)
@@ -428,7 +429,7 @@ PresetsToIniText(list, withExtras := true) {
 
 LoadPresetsFromIni() {
     global Presets, PresetsIniPath, Taskbar_AutoHide_Enabled, LongIdle_Off_Enabled, LongIdle_Off_Min, LongIdle_Off_Monitors, Run_As_Admin
-    global Browser_Dim_Enabled, Browser_Dim_Percent, Browser_Dim_Delay_Sec, Browser_Dim_VideoOnly, Browser_Dim_FallbackH
+    global Browser_Dim_Enabled, Browser_Dim_Percent, Browser_Dim_Delay_Sec, Browser_Dim_VideoOnly, Browser_Dim_FallbackH, Browser_Dim_Fade_Ms
     Presets := []
     ; Main file first; if it is unreadable or damaged, fall back to the backup of the previous save
     for srcPath in [PresetsIniPath, PresetsIniPath ".bak"] {
@@ -471,13 +472,16 @@ LoadPresetsFromIni() {
             Browser_Dim_Percent := PresetInt(extras["BrowserDimPct"], 100)
         }
         if extras.Has("BrowserDimDelay") {
-            Browser_Dim_Delay_Sec := Max(1, PresetInt(extras["BrowserDimDelay"], 3600))
+            Browser_Dim_Delay_Sec := PresetInt(extras["BrowserDimDelay"], 3600)
         }
         if extras.Has("BrowserDimVideoOnly") {
             Browser_Dim_VideoOnly := (extras["BrowserDimVideoOnly"] = "1")
         }
         if extras.Has("BrowserDimFallbackH") {
             Browser_Dim_FallbackH := Max(20, PresetInt(extras["BrowserDimFallbackH"], 400))
+        }
+        if extras.Has("BrowserDimFadeMs") {
+            Browser_Dim_Fade_Ms := PresetInt(extras["BrowserDimFadeMs"], 2000)
         }
         for i, p in list {
             if (Presets.Length >= PresetMax()) {

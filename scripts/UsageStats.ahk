@@ -83,7 +83,8 @@ class UsageStats {
     }
 
     static _AddDays(ymd, n) {
-        return FormatTime(DateAdd(ymd "000000", n, "Days"), "yyyyMMdd")
+        ; Slice DateAdd directly (always Gregorian YYYYMMDD) instead of locale-dependent FormatTime
+        return SubStr(DateAdd(ymd "000000", n, "Days"), 1, 8)
     }
 
     ; Makes sure the in-memory bucket belongs to today (loads what was saved earlier today after a restart,
@@ -103,7 +104,7 @@ class UsageStats {
         for mon, b in old {
             nb := UsageStats._NewBucket()
             nb.was := b.was    ; keep the running state across midnight, so no false trigger / wake is counted
-            nb.cur := b.cur
+            nb.cur := 0        ; reset daily active streak at midnight so longest stretch stays within the day
             UsageStats._Mons[mon] := nb
         }
         UsageStats._Ref := 0
@@ -844,7 +845,7 @@ class UsageStats {
             return { s: UsageStats._AddDays(today, -29), e: today }
         } else if (idx = 6) {
             s := SubStr(today, 1, 6) "01"
-            nextFirst := FormatTime(DateAdd(s "000000", 32, "Days"), "yyyyMM") "01"
+            nextFirst := SubStr(DateAdd(s "000000", 32, "Days"), 1, 6) "01"
             return { s: s, e: UsageStats._AddDays(nextFirst, -1) }
         } else if (idx = 7) {
             e := UsageStats._AddDays(SubStr(today, 1, 6) "01", -1)

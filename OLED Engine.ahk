@@ -163,7 +163,7 @@ Primary_Fade_Ms               := 757        ; [Milliseconds] Smooth fade speed f
 
 ; --- Display Care, Sounds, Theme & Debug Log ---
 UI_Dark_Mode                  := true        ; [true / false] true = Dark Mode, false = Light Mode
-Debug_Log_Enabled             := true        ; [true / false] Default OFF; write live state/context/HDR/dim telemetry to log file
+Debug_Log_Enabled             := false        ; [true / false] Default OFF; write live state/context/HDR/dim telemetry to log file
 Debug_Log_Path                := ""        ; [File path] Custom log file path (blank = logs\debug.log next to the app)
 Sound_Volume_Step             := 1        ; 0, 1, 2, 3 (4 click positions total)
 UI_Custom_Color               := ""        ; [Blank or RRGGBB hex] Custom background color for the menu / Settings UI (blank = plain Dark or Light mode)
@@ -1849,7 +1849,7 @@ OpenSettingsGui(initialTab := 0) {
             CommitSettingsFromGui(
                 closeAfter,
                 chkDarkMode.Value, chkDebugLog.Value, edtDbgLogPath.Value,
-                chkPriAuto.Value, chkHdrSdr.Value, chkCompSdr.Value, QueryWindowsPrimaryHdrState(), sldPriDark.Value, sldPriHdrDark.Value, sldPriFade.Value,
+                chkPriAuto.Value, chkHdrSdr.Enabled ? chkHdrSdr.Value : OLED_HDR_SDR_Mode_Enabled, chkCompSdr.Enabled ? chkCompSdr.Value : Comp_Game_Auto_SDR_Enabled, QueryWindowsPrimaryHdrState(), sldPriDark.Value, sldPriHdrDark.Value, sldPriFade.Value,
                 chkRefreshRem.Value, edtRefreshDays.Value, edtRefreshHours.Value, edtRefreshMins.Value,
                 ddlPopupMon.Value, ddlAlertStyle.Text, ddlPopupSound.Text,
                 chkDimSound.Value, chkWakeSound.Value, sldSoundVol.Value,
@@ -1948,6 +1948,7 @@ CloseSettingsGui(*) {
   ZoneDimming.DiscardDraft()
   PanelZones.DiscardDraft()
   TaskbarDimming.DiscardDraft()
+  try DiscardAutomationDraft()
     SettingsApplyBtn := ""
     SettingsHintCtrl := ""
     SettingsLastBannerText := ""
@@ -2042,7 +2043,7 @@ CommitSettingsFromGui(
     OLED_Refresh_Reminder_Days    := IsNumber(refreshDays)   ? Max(0, Min(365, Integer(refreshDays))) : 0
     OLED_Refresh_Reminder_Hours   := IsNumber(refreshHours)  ? Max(0, Min(23, Integer(refreshHours))) : 1
     OLED_Refresh_Reminder_Minutes := IsNumber(refreshMins)   ? Max(0, Min(59, Integer(refreshMins))) : 30
-    OLED_Refresh_Popup_Monitor    := IsNumber(popupMon)      ? Max(1, Min(5, Integer(popupMon)))      : 1
+    OLED_Refresh_Popup_Monitor    := IsNumber(popupMon)      ? Max(1, Min(MAX_MONITORS, Integer(popupMon))) : 1
     OLED_Refresh_Alert_Style      := (alertStyle = "Notification") ? "Notification" : "Popup"
     OLED_Refresh_Popup_Sound      := (popupSound != "") ? popupSound : "None"
 
@@ -2064,8 +2065,12 @@ CommitSettingsFromGui(
         SetWakeMode(mIdx, mc.ddlWake.Value)
         SetWakeAllMonitors(mc.chkWakeAll.Value)
         SetGentleDim(mIdx, mc.chkGentle.Value)
-        SetExtraMonSetting(mIdx, "HdrSdrMode",    mc.chkHdrSdr.Value)
-        SetExtraMonSetting(mIdx, "CompAutoSdr",   mc.chkCompSdr.Value)
+        if mc.chkHdrSdr.Enabled {
+            SetExtraMonSetting(mIdx, "HdrSdrMode",    mc.chkHdrSdr.Value)
+        }
+        if mc.chkCompSdr.Enabled {
+            SetExtraMonSetting(mIdx, "CompAutoSdr",   mc.chkCompSdr.Value)
+        }
         SetExtraMonSetting(mIdx, "DimPercent",    mc.sldDark.Value)
         SetExtraMonSetting(mIdx, "HdrDimPercent", mc.sldHdrDark.Value)
         SetExtraMonSetting(mIdx, "FadeMs",        mc.sldFade.Value)

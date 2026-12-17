@@ -104,7 +104,7 @@ CleanupOnExit(exitReason, exitCode) {
         (*) => TaskbarDimming.Shutdown(),
         (*) => UnregisterSessionLockHook(),
         (*) => UnregisterAllMonitorHotkeys(),
-        (*) => SaveOledCareState(),
+        (*) => (IsSet(skipCareSaveOnExit) && skipCareSaveOnExit) ? 0 : SaveOledCareState(),
         (*) => RestoreDesktopIconsImmediate(),
         (*) => RestoreSystemCursors()
     ] {

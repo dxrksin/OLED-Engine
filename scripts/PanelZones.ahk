@@ -111,14 +111,14 @@ class PanelZones {
 
     static Load() {
         ini := PanelZones._Ini()
-        PanelZones.Enabled := Integer(IniRead(ini, "General", "Enabled", 0)) != 0
+        PanelZones.Enabled := PanelZones._Int(IniRead(ini, "General", "Enabled", 0), 0, 0, 1) != 0
         PanelZones.DimPct  := PanelZones._Int(IniRead(ini, "General", "DimPct", 100), 100, 0, 100)
         PanelZones.FadeMs  := PanelZones._Int(IniRead(ini, "General", "FadeMs", 300), 300, 0, 2000)
         ; older versions kept hover / delay as one global value: use it as the default for zones that have none
         legacyHover := PanelZones._Int(IniRead(ini, "General", "HoverClear", 1), 1, 0, 1)
         legacyDelay := PanelZones._Int(IniRead(ini, "General", "ReturnSec", 2), 2, 0, 600)
         zones := []
-        cnt := Integer(IniRead(ini, "General", "Count", 0))
+        cnt := PanelZones._Int(IniRead(ini, "General", "Count", 0), 0, 0, 200)
         Loop cnt {
             sec := "Zone" A_Index
             exe := Trim(IniRead(ini, sec, "Exe", ""))
@@ -129,7 +129,7 @@ class PanelZones {
             zones.Push({ name: IniRead(ini, sec, "Name", "Zone " A_Index), exe: exe
                 , title: IniRead(ini, sec, "Title", "")
                 , shape: (IniRead(ini, sec, "Shape", "rect") = "free") ? "free" : "rect"
-                , on: Integer(IniRead(ini, sec, "On", 1)) != 0, pts: pts
+                , on: PanelZones._Int(IniRead(ini, sec, "On", 1), 1, 0, 1) != 0, pts: pts
                 , gl: PanelZones._Int(IniRead(ini, sec, "GrowL", 0), 0, -1000, 1000)
                 , gt: PanelZones._Int(IniRead(ini, sec, "GrowT", 0), 0, -1000, 1000)
                 , gr: PanelZones._Int(IniRead(ini, sec, "GrowR", 0), 0, -1000, 1000)
@@ -154,7 +154,7 @@ class PanelZones {
                 , feB: PanelZones._Int(IniRead(ini, sec, "FeatherB", 0), 0, -500, 500) })
         }
         apps := PanelZones._NewMap()
-        appCnt := Integer(IniRead(ini, "General", "AppCount", 0))
+        appCnt := PanelZones._Int(IniRead(ini, "General", "AppCount", 0), 0, 0, 200)
         Loop appCnt {
             sec := "App" A_Index
             exe := Trim(IniRead(ini, sec, "Exe", ""))

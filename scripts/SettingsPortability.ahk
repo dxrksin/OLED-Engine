@@ -80,13 +80,6 @@ ParseSettingsPackage(text) {
                 files[cur] := ""
             }
         } else if (cur != "") {
-            ; Settings values are later written into the script, so quotes and backticks are removed
-            if (cur = "settings.ini") {
-                line := StrReplace(StrReplace(line, '"', ""), "``", "")
-                if RegExMatch(line, "^[^=\[]+=") {
-                    line := StrReplace(line, ";", "")
-                }
-            }
             files[cur] .= line "`r`n"
         }
     }
@@ -160,6 +153,10 @@ ImportSettings() {
         MsgBox("Import failed part-way:`n" err.Message "`n`nUse Restore Backup and pick the folder marked 'before import'.", "Import settings", "Icon!")
         return
     }
+    global skipCareSaveOnExit
+    skipCareSaveOnExit := true
+    try SetTimer(SaveSettingsDeferred, 0)
+    try SetTimer(SavePresetsToIni, 0)
     Reload()
 }
 
@@ -368,5 +365,9 @@ RestoreSettingsBackup() {
         MsgBox("Restore failed part-way:`n" err.Message "`n`nYour previous settings were saved in the 'backups' folder (marked 'before restore').", "Restore Backup", "Icon!")
         return
     }
+    global skipCareSaveOnExit
+    skipCareSaveOnExit := true
+    try SetTimer(SaveSettingsDeferred, 0)
+    try SetTimer(SavePresetsToIni, 0)
     Reload()
 }

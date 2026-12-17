@@ -121,11 +121,19 @@ class ZoneDimming {
         ZoneDimming.DiscardDraft()
     }
 
+    static _IniBool(ini, sec, key, def := false) {
+        raw := Trim(IniRead(ini, sec, key, def ? "1" : "0"))
+        if IsInteger(raw) {
+            return Integer(raw) != 0
+        }
+        return def
+    }
+
     static LoadConfig() {
         global Browser_Dim_FallbackH    ; old home of this setting (Browser tab): read once to carry the value over
         ini := ZoneDimming._GetConfigPath()
-        ZoneDimming.MonitorAwareEnabled     := Integer(IniRead(ini, "BrowserDimming", "MonitorAwareEnabled", 1)) != 0
-        ZoneDimming.PerBrowserHeightEnabled := Integer(IniRead(ini, "BrowserDimming", "PerBrowserHeightEnabled", 0)) != 0
+        ZoneDimming.MonitorAwareEnabled     := ZoneDimming._IniBool(ini, "BrowserDimming", "MonitorAwareEnabled", true)
+        ZoneDimming.PerBrowserHeightEnabled := ZoneDimming._IniBool(ini, "BrowserDimming", "PerBrowserHeightEnabled", false)
 
         loaded := ZoneDimming._CreateCaseInsensitiveMap()
         rawSection := IniRead(ini, "PerBrowserHeights", , "")
@@ -163,9 +171,9 @@ class ZoneDimming {
             }
         }
         ZoneDimming.BrowserFeathers := feathers
-        ZoneDimming.SideDimEnabled := Integer(IniRead(ini, "BrowserDimming", "SideDimEnabled", 0)) != 0
-        ZoneDimming.SideAutoDetect := Integer(IniRead(ini, "BrowserDimming", "SideAutoDetect", 1)) != 0
-        ZoneDimming.ForceFallbackH := Integer(IniRead(ini, "BrowserDimming", "ForceFallbackHeight", 0)) != 0
+        ZoneDimming.SideDimEnabled := ZoneDimming._IniBool(ini, "BrowserDimming", "SideDimEnabled", false)
+        ZoneDimming.SideAutoDetect := ZoneDimming._IniBool(ini, "BrowserDimming", "SideAutoDetect", true)
+        ZoneDimming.ForceFallbackH := ZoneDimming._IniBool(ini, "BrowserDimming", "ForceFallbackHeight", false)
         fbIni := IniRead(ini, "BrowserDimming", "FallbackHeight", "")
         if IsInteger(fbIni) {
             ZoneDimming.FallbackHeightPx := Max(20, Min(400, Integer(fbIni)))

@@ -226,6 +226,28 @@ GaApplyAutomation() {
     ApplyAutomationChanges()
 }
 
+DiscardAutomationDraft() {
+    global AutoCfg, DraftCfg, HasPendingChanges
+    HasPendingChanges := false
+    if (!IsObject(AutoCfg) || AutoCfg.Count = 0) {
+        DraftCfg := Map()
+        return
+    }
+    DraftCfg := Map(
+        "Enabled", AutoCfg["Enabled"],
+        "GsyncEnabled", AutoCfg.Has("GsyncEnabled") ? AutoCfg["GsyncEnabled"] : true,
+        "ExitDelaySec", AutoCfg["ExitDelaySec"],
+        "NpiExe", AutoCfg["NpiExe"],
+        "NipOff", AutoCfg["NipOff"],
+        "NipOn", AutoCfg["NipOn"],
+        "TriggerGames", AutoCfg["TriggerGames"].Clone(),
+        "PerGameApps", Map()
+    )
+    for k, arr in AutoCfg["PerGameApps"] {
+        DraftCfg["PerGameApps"][k] := arr.Clone()
+    }
+}
+
 ApplyAutomationChanges() {
     global AutoCfg, DraftCfg, AutoUI, HasPendingChanges, IsGameModeActive, PendingAction, PendingTriggerName, ActionDeadline
 
@@ -368,10 +390,14 @@ GetSelectedOrActiveGameLabel() {
 SelectInitialTriggerGame() {
     global DraftCfg, AutoUI
     if (DraftCfg["TriggerGames"].Length > 0) {
+        chosen := ""
         if AutoUI.Has("LbGames") {
-            try AutoUI["LbGames"].Choose(1)
+            try {
+                AutoUI["LbGames"].Choose(1)
+                chosen := Trim(AutoUI["LbGames"].Text)
+            }
         }
-        SetActiveGameEditor(DraftCfg["TriggerGames"][1])
+        SetActiveGameEditor(chosen != "" ? chosen : DraftCfg["TriggerGames"][1])
     } else {
         SetActiveGameEditor("")
     }
@@ -1436,6 +1462,7 @@ AddExeToConfigList(targetKey, exeName) {
         }
         if AutoUI.Has("LbGames") {
             try AutoUI["LbGames"].Add([exeName])
+            try AutoUI["LbGames"].Choose(exeName)
         }
         SetActiveGameEditor(exeName)
         MarkAutomationDirty()

@@ -88,35 +88,38 @@ DispatchRefreshReminderAlert() {
     ShowRefreshReminderPopup()
 }
 
+ReadCareIniInt(sec, key, def := 0) {
+    global CareStateIniPath
+    raw := ""
+    try raw := Trim(IniRead(CareStateIniPath, sec, key, String(def)))
+    return IsInteger(raw) ? Max(0, Integer(raw)) : def
+}
+
 LoadOledCareState() {
-    global CareStateIniPath, oledActiveMsSinceRefresh, primaryDimmedMs, primaryUndimmedMs, secondaryDimmedMs, secondaryUndimmedMs
+    global CareStateIniPath, MAX_MONITORS, oledActiveMsSinceRefresh, primaryDimmedMs, primaryUndimmedMs, secondaryDimmedMs, secondaryUndimmedMs
     global primaryWakeCount, secondaryWakeCount, primaryDimBlackoutTriggers, secondaryDimBlackoutTriggers
-    try {
-        oledActiveMsSinceRefresh     := Integer(IniRead(CareStateIniPath, "Care", "ActiveMsSinceRefresh", "0"))
-        primaryDimmedMs              := Integer(IniRead(CareStateIniPath, "Stats", "PrimaryDimmedMs", "0"))
-        primaryUndimmedMs            := Integer(IniRead(CareStateIniPath, "Stats", "PrimaryUndimmedMs", "0"))
-        secondaryDimmedMs            := Integer(IniRead(CareStateIniPath, "Stats", "SecondaryDimmedMs", "0"))
-        secondaryUndimmedMs          := Integer(IniRead(CareStateIniPath, "Stats", "SecondaryUndimmedMs", "0"))
-        primaryWakeCount             := Integer(IniRead(CareStateIniPath, "Stats", "PrimaryWakeCount", "0"))
-        secondaryWakeCount           := Integer(IniRead(CareStateIniPath, "Stats", "SecondaryWakeCount", "0"))
-        primaryDimBlackoutTriggers   := Integer(IniRead(CareStateIniPath, "Stats", "PrimaryDimBlackoutTriggers", "0"))
-        secondaryDimBlackoutTriggers := Integer(IniRead(CareStateIniPath, "Stats", "SecondaryDimBlackoutTriggers", "0"))
-    }
+    oledActiveMsSinceRefresh     := ReadCareIniInt("Care",  "ActiveMsSinceRefresh", 0)
+    primaryDimmedMs              := ReadCareIniInt("Stats", "PrimaryDimmedMs", 0)
+    primaryUndimmedMs            := ReadCareIniInt("Stats", "PrimaryUndimmedMs", 0)
+    secondaryDimmedMs            := ReadCareIniInt("Stats", "SecondaryDimmedMs", 0)
+    secondaryUndimmedMs          := ReadCareIniInt("Stats", "SecondaryUndimmedMs", 0)
+    primaryWakeCount             := ReadCareIniInt("Stats", "PrimaryWakeCount", 0)
+    secondaryWakeCount           := ReadCareIniInt("Stats", "SecondaryWakeCount", 0)
+    primaryDimBlackoutTriggers   := ReadCareIniInt("Stats", "PrimaryDimBlackoutTriggers", 0)
+    secondaryDimBlackoutTriggers := ReadCareIniInt("Stats", "SecondaryDimBlackoutTriggers", 0)
     ; per-monitor stats for the extra monitors (Stats tab shows one row each)
-    Loop 5 {
+    Loop MAX_MONITORS {
         i := A_Index
-        try {
-            d := Integer(IniRead(CareStateIniPath, "Stats", "Mon" i "DimmedMs", "0"))
-            u := Integer(IniRead(CareStateIniPath, "Stats", "Mon" i "UndimmedMs", "0"))
-            tr := Integer(IniRead(CareStateIniPath, "Stats", "Mon" i "Triggers", "0"))
-            w := Integer(IniRead(CareStateIniPath, "Stats", "Mon" i "Wakes", "0"))
-            if (d || u || tr || w) {
-                st := GetExtraMonStat(i)
-                st.dim := d
-                st.undim := u
-                st.trig := tr
-                st.wake := w
-            }
+        d  := ReadCareIniInt("Stats", "Mon" i "DimmedMs", 0)
+        u  := ReadCareIniInt("Stats", "Mon" i "UndimmedMs", 0)
+        tr := ReadCareIniInt("Stats", "Mon" i "Triggers", 0)
+        w  := ReadCareIniInt("Stats", "Mon" i "Wakes", 0)
+        if (d || u || tr || w) {
+            st := GetExtraMonStat(i)
+            st.dim := d
+            st.undim := u
+            st.trig := tr
+            st.wake := w
         }
     }
 }
