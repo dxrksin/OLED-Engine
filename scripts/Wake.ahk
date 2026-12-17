@@ -540,6 +540,10 @@ ProcessManualExtraWake(now, hasCursorPos, curX, curY, activeExtraMon, inputHappe
     if (!isManualExtraDimOn && !manualExtraMonSet.Has(activeExtraMon)) {
         return false
     }
+    startTick := manualExtraMonStartTick.Has(activeExtraMon) ? manualExtraMonStartTick[activeExtraMon] : manualExtraStartTick
+    if (startTick && (now - startTick) < MANUAL_WAKE_GRACE_MS) {
+        return false
+    }
 
     ; Mouse movement on the dimmed monitor wakes it too (not only clicks): it has to travel past a small threshold from the toggle anchor
     moved := false

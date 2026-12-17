@@ -109,10 +109,13 @@ ApplyPrimaryOverlayAlpha() {
 
 PositionPrimaryOverlay() {
     global PrimaryOverlayGui
-    MonitorGet(MonitorGetPrimary(), &mLeft, &mTop, &mRight, &mBottom)
+    priIdx := MonitorGetPrimary()
+    MonitorGet(priIdx, &mLeft, &mTop, &mRight, &mBottom)
     w := mRight - mLeft
     h := mBottom - mTop
     if (w > 0 && h > 0) {
+        ; Click-only wake: absorb clicks/hover on the blacked-out screen instead of passing them through
+        try PrimaryOverlayGui.Opt(GetWakeMode(priIdx) = 2 ? "-E0x20" : "+E0x20")
         PrimaryOverlayGui.Show("x" mLeft " y" mTop " w" w " h" h " NA")
         RaiseOverlayTopmost(PrimaryOverlayGui.Hwnd)
     }

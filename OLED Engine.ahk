@@ -5,11 +5,14 @@
 A_MaxHotkeysPerInterval := 100000
 A_HotkeyInterval := 1000
 ; Enable Per-Monitor v2 DPI awareness before any GUI or tray icon is created
-if !DllCall("SetProcessDpiAwarenessContext", "Ptr", -4, "Ptr") {
-DllCall("SetProcessDPIAware")
+dpiOk := false
+try dpiOk := !!DllCall("SetProcessDpiAwarenessContext", "Ptr", -4, "Ptr")
+if !dpiOk {
+    try DllCall("SetProcessDPIAware")
 }
 ;@Ahk2Exe-SetMainIcon assets\OLED Engine.ico
 Persistent
+InstallKeybdHook()    ; ensure A_TimeIdlePhysical always sees keyboard input even if Ctrl+Alt hotkeys are rebound
 ListLines False
 ProcessSetPriority("BelowNormal")
 ; Opt out of Windows power throttling (EcoQoS) and timer coalescing so the 40-120 ms timers stay on time with Settings closed
@@ -655,7 +658,7 @@ if DllCall("GetCursorPos", "Ptr", initPt.Ptr) {
     wasOnExtraMonitor := IsPointOnExtraMonitor(lastMouseX, lastMouseY)
 }
 
-PrimaryOverlayGui := Gui("-Caption +AlwaysOnTop +ToolWindow -DPIScale +E0x20 +E0x80000", "")
+PrimaryOverlayGui := Gui("-Caption +AlwaysOnTop +ToolWindow -DPIScale +E0x20 +E0x80000 +E0x08000000", "")
 PrimaryOverlayGui.BackColor := "000000"
 
 RegisterAllMonitorHotkeys()
@@ -2155,6 +2158,8 @@ Desktop_Hide_Enabled          := !!deskHide
     activeExtraAlphaCap := GetActiveExtraDimAlpha()
     if ((!IsAnyExtraMonAutoEnabled() || activeExtraAlphaCap = 0) && isAutoExtraDimmed && manualExtraMonSet.Count = 0) {
         isAutoExtraDimmed := false
+        extraMonDimmedSet := Map()
+        extraMonPreDimSet := Map()
         StartExtraFade(0)
     } else if (isAutoExtraDimmed || isManualExtraDimOn || manualExtraMonSet.Count > 0) {
         StartExtraFade(activeExtraAlphaCap)

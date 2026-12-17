@@ -33,9 +33,9 @@ PresetInt(v, maxV := 3600) {
 }
 
 InvalidatePresetCache() {
-    global presetCacheTick, presetActiveIdx
+    global presetCacheTick
+    ; Keep presetActiveIdx intact so GetActivePresetIdx() detects a 1->0 transition and restores taskbar auto-hide
     presetCacheTick := 0
-    presetActiveIdx := 0
 }
 
 ClonePresetObj(src) {
@@ -225,12 +225,16 @@ GetPresetForegroundExe() {
     global presetFgExe
     try {
         hwnd := WinExist("A")
-        if hwnd {
-            pid := WinGetPID("ahk_id " hwnd)
-            if (pid != ProcessExist()) {
-                presetFgExe := WinGetProcessName("ahk_id " hwnd)
-            }
+        if !hwnd {
+            presetFgExe := ""
+            return ""
         }
+        pid := WinGetPID("ahk_id " hwnd)
+        if (pid != ProcessExist()) {
+            presetFgExe := WinGetProcessName("ahk_id " hwnd)
+        }
+    } catch {
+        presetFgExe := ""
     }
     return presetFgExe
 }

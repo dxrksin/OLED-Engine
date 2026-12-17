@@ -239,7 +239,7 @@ curTimeIdle := A_TimeIdlePhysical
         if (activity && onExtraNow) {
             lastCursorInputTick := now
             lastExtraActiveTick := now
-            if (activeExtraMon >= 2) {
+            if (activeExtraMon > 0) {
                 extraMonLastActiveTick[activeExtraMon] := now
             }
         }
@@ -259,13 +259,13 @@ ProcessManualExtraWake(now, hasCursorPos, curX, curY, activeExtraMon, mouseClick
         if (!isAutomationPaused && !IsExcludedProcessRunning()) {
             blkSnap := GetForegroundWindowSnapshot()
             blkCtx  := GetAllMonitorContexts(blkSnap)
-            for blkMon, _ in GetMoviePlayingMonitorsCached() {    ; a playing video keeps its own monitor awake, same as the normal path
-for strMon, _ in GetLiveStreamMonitors() {
+            for strMon, _ in GetLiveStreamMonitors() {
                 if (strMon != MonitorGetPrimary()) {
                     lastExtraActiveTick := now
                     extraMonLastActiveTick[strMon] := now
                 }
             }
+            for blkMon, _ in GetMoviePlayingMonitorsCached() {    ; a playing video keeps its own monitor awake, same as the normal path
                 if (blkMon != MonitorGetPrimary() && !(blkCtx.Has(blkMon) && blkCtx[blkMon].ctx = "movie_paused")) {
                     lastExtraActiveTick := now
                     extraMonLastActiveTick[blkMon] := now
@@ -293,7 +293,7 @@ for strMon, _ in GetLiveStreamMonitors() {
             if IsPointOnExtraMonitor(kbPx, kbPy) {
                 lastExtraActiveTick := now
                 kbMon := GetExtraMonitorAtPoint(kbPx, kbPy)
-                if (kbMon >= 2) {
+                if (kbMon > 0) {
                     extraMonLastActiveTick[kbMon] := now
                 }
             } else {
@@ -302,7 +302,7 @@ for strMon, _ in GetLiveStreamMonitors() {
             }
         } else if (onExtraNow || wasOnExtraMonitor) {
             lastExtraActiveTick := now
-                        if (activeExtraMon >= 2) {
+            if (activeExtraMon > 0) {
                 ; A dimmed monitor only counts input of the type its Wake dropdown allows
                 if (!extraMonDimmedSet.Has(activeExtraMon) || WakeEventAllowed(activeExtraMon, mouseClicked, mouseMoved && !spuriousMove)) {
                     extraMonLastActiveTick[activeExtraMon] := now
@@ -696,18 +696,20 @@ ResumeDimmingNow(*) {
 }
 
 ToggleAutomationPause(*) {
-    global isAutomationPaused, isAutoPrimaryDimmed, isManualBlackoutOn, isManualPrimaryDimOn, isAutoExtraDimmed, manualExtraMonSet, extraMonPreDimSet, pauseResumeAtTick
+    global isAutomationPaused, isAutoPrimaryDimmed, isManualBlackoutOn, isManualPrimaryDimOn, isAutoExtraDimmed, manualExtraMonSet, extraMonDimmedSet, extraMonPreDimSet, pauseResumeAtTick
     isAutomationPaused := !isAutomationPaused
     pauseResumeAtTick := 0    ; any timed pause is over (TrayPauseFor sets a new end time right after this)
     SetTimer(TimedPauseExpired, 0)
 
     if isAutomationPaused {
+        CancelPeekState()
         isAutoPrimaryDimmed := false
         if (!isManualBlackoutOn && !isManualPrimaryDimOn) {
             StartPrimaryOverlayFade(0)
         }
-        if (isAutoExtraDimmed || extraMonPreDimSet.Count > 0) {
+        if (isAutoExtraDimmed || extraMonDimmedSet.Count > 0 || extraMonPreDimSet.Count > 0) {
             isAutoExtraDimmed := false
+            extraMonDimmedSet := Map()
             extraMonPreDimSet := Map()
             if (manualExtraMonSet.Count = 0) {
                 StartExtraFade(0)

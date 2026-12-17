@@ -802,7 +802,7 @@ BrowserIsAddressBarFocused(e) {
 BrowserChromeTick() {
     global BrowserOverlays, BrowserScanTick, BrowserPreviewUntil, BrowserPreviewPct, BrowserPreviewFadeMs
     global Browser_Dim_Enabled, Browser_Dim_Percent, Browser_Dim_Delay_Sec, Browser_Dim_VideoOnly, Browser_Dim_Fade_Ms
-    global isSessionLocked, isAutomationPaused
+    global isSessionLocked, isAutomationPaused, lastWheelTick
     static lastTick := 0
     now := A_TickCount
     dt := lastTick ? Max(1, Min(250, now - lastTick)) : 33
@@ -852,7 +852,7 @@ BrowserChromeTick() {
         fgOwner := fg ? DllCall("GetAncestor", "Ptr", fg, "UInt", 3, "Ptr") : 0
         keyUsed := BrowserChromeKeys(&typingKey)
         activeTyping := (A_TimeIdleKeyboard < 250)
-        delayMs := Max(1, Browser_Dim_Delay_Sec) * 1000
+        delayMs := Max(0, Browser_Dim_Delay_Sec) * 1000
         pct := preview ? BrowserPreviewPct : Browser_Dim_Percent
         full := Round(Max(0, Min(100, pct)) * 2.55)
         fadeMs := preview ? (IsSet(BrowserPreviewFadeMs) ? BrowserPreviewFadeMs : 350) : (IsSet(Browser_Dim_Fade_Ms) ? Browser_Dim_Fade_Ms : 350)
@@ -904,7 +904,7 @@ BrowserChromeTick() {
                 }
 
                 wheelInPage := (isFg && !inStrip && !hoverSide && (underOwner = hwnd || underRoot = hwnd)
-                    && (GetKeyState("WheelUp", "P") || GetKeyState("WheelDown", "P") || GetKeyState("RButton", "P")))
+                    && ((IsSet(lastWheelTick) && lastWheelTick && (now - lastWheelTick) < 350) || GetKeyState("RButton", "P")))
 
                 addrFocused := false
                 if isFg {
@@ -994,7 +994,7 @@ BuildBrowserTab(g, dark, tabIdx := 4, tabs := "") {
     AddSectionBox(g, lay.bx, 72, lay.bw, 96, "Idle Delay && Size", dark)
     tDelay := g.AddText("x" lay.ix " y99 w" lay.lblW " +0x100", "Dim after (s)")
     edtDelay := g.AddEdit("x" lay.e1 " y96 w" lay.edW " Number Limit4")
-    udDelay := g.AddUpDown("+0x80 Range1-3600", Browser_Dim_Delay_Sec)
+    udDelay := g.AddUpDown("+0x80 Range0-3600", Browser_Dim_Delay_Sec)
     chkVid := g.AddCheckbox("x" lay.ix " y132 w" (lay.c2x + 12 - lay.ix) " Checked" Browser_Dim_VideoOnly, "Only while a video is playing on the browser's monitor")
 
     AddSectionBox(g, lay.bx, 176, lay.bw, 166, "Dim Level && Fade  (0% = Disabled)", dark)

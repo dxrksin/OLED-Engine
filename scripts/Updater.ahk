@@ -134,6 +134,7 @@ if RegExMatch(bodyText, 'i)sha-?256.{0,12}?([0-9a-f]{64})', &hash) {
 
 InstallUpdate(info) {
     global UpdatesDir, BackupsDir
+    SetTimer(UpdaterCleanup, 0)    ; prevent the 20 s startup cleanup timer from deleting new.exe / old.exe mid-install
     newExe := UpdatesDir "\new.exe"
     oldExe := UpdatesDir "\old.exe"
     swapped := false

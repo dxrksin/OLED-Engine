@@ -347,6 +347,16 @@ PeekKeyWatch() {
     }
 }
 
+CancelPeekState() {
+    global isPeekActive, peekSavedPrimary, peekSavedExtra, peekSavedExtraState, peekSavedPriState
+    SetTimer(PeekKeyWatch, 0)
+    isPeekActive        := false
+    peekSavedPrimary    := 0
+    peekSavedExtra      := 0
+    peekSavedPriState   := ""
+    peekSavedExtraState := ""
+}
+
 PeekBegin() {
     global isPeekActive, peekBypass, peekSavedPrimary, peekSavedExtra, peekSavedExtraState, peekSavedPriState, lastMonitorHotkeyTick
     global targetPrimaryAlpha, currentPrimaryAlpha, targetExtraAlpha, currentExtraAlpha
@@ -354,44 +364,48 @@ PeekBegin() {
     global isManualExtraDimOn, isAutoExtraDimmed, manualExtraMonSet, extraMonDimmedSet, extraMonPreDimSet
     global extraMonLastActiveTick, lastPrimaryActiveTick, lastPrimaryRealInputTick, lastExtraActiveTick
 
-    Critical "On"    ; no timer may run between the snapshot and the flag
-     peekSavedPriState := {
-        blackout: isManualBlackoutOn,   manualDim: isManualPrimaryDimOn,   autoDim: isAutoPrimaryDimmed,
-        preDim: (IsSet(primaryPreDimAlpha) ? primaryPreDimAlpha : 0),
-        dimTick: (IsSet(primaryAutoDimTick) ? primaryAutoDimTick : 0),
-        priTick: (IsSet(lastPrimaryActiveTick) ? lastPrimaryActiveTick : A_TickCount),
-        priRealTick: (IsSet(lastPrimaryRealInputTick) ? lastPrimaryRealInputTick : A_TickCount),
-        extTick: (IsSet(lastExtraActiveTick) ? lastExtraActiveTick : A_TickCount)
-    }
-    peekSavedExtraState := {
-        manualAll: isManualExtraDimOn,
-        autoAny:   isAutoExtraDimmed,
-        manualSet: manualExtraMonSet.Clone(),
-        autoSet:   extraMonDimmedSet.Clone(),
-        preSet:    extraMonPreDimSet.Clone(),
-        ticks:     extraMonLastActiveTick.Clone()
-    }
-    peekSavedPrimary := Max(targetPrimaryAlpha, currentPrimaryAlpha)
-    hasExtraDim := (targetExtraAlpha > 0) || (currentExtraAlpha > 0)
-        || isManualExtraDimOn || isAutoExtraDimmed
-        || (manualExtraMonSet.Count > 0) || (extraMonDimmedSet.Count > 0) || (extraMonPreDimSet.Count > 0)
-    peekSavedExtra := hasExtraDim ? Max(targetExtraAlpha, currentExtraAlpha, GetActiveExtraDimAlpha()) : 0
-
-    isPeekActive := true
-    lastMonitorHotkeyTick := A_TickCount
-
-    peekBypass := true
+    prevCrit := Critical("On")    ; no timer may run between the snapshot and the flag
     try {
-        if (peekSavedPrimary > 0) {
-            StartPrimaryOverlayFade(0, 60)
+        peekSavedPriState := {
+            blackout: isManualBlackoutOn,   manualDim: isManualPrimaryDimOn,   autoDim: isAutoPrimaryDimmed,
+            preDim: (IsSet(primaryPreDimAlpha) ? primaryPreDimAlpha : 0),
+            dimTick: (IsSet(primaryAutoDimTick) ? primaryAutoDimTick : 0),
+            priTick: (IsSet(lastPrimaryActiveTick) ? lastPrimaryActiveTick : A_TickCount),
+            priRealTick: (IsSet(lastPrimaryRealInputTick) ? lastPrimaryRealInputTick : A_TickCount),
+            extTick: (IsSet(lastExtraActiveTick) ? lastExtraActiveTick : A_TickCount)
         }
-        if (peekSavedExtra > 0) {
-            StartExtraFade(0, 60)
+        peekSavedExtraState := {
+            manualAll: isManualExtraDimOn,
+            autoAny:   isAutoExtraDimmed,
+            manualSet: manualExtraMonSet.Clone(),
+            autoSet:   extraMonDimmedSet.Clone(),
+            preSet:    extraMonPreDimSet.Clone(),
+            ticks:     extraMonLastActiveTick.Clone()
         }
+        hasPrimaryDim := isManualBlackoutOn || isManualPrimaryDimOn || isAutoPrimaryDimmed || (IsSet(primaryPreDimAlpha) && primaryPreDimAlpha > 0)
+        peekSavedPrimary := hasPrimaryDim ? Max(targetPrimaryAlpha, currentPrimaryAlpha) : 0
+        hasExtraDim := isManualExtraDimOn || isAutoExtraDimmed
+            || (manualExtraMonSet.Count > 0) || (extraMonDimmedSet.Count > 0) || (extraMonPreDimSet.Count > 0)
+        peekSavedExtra := hasExtraDim ? Max(targetExtraAlpha, currentExtraAlpha, GetActiveExtraDimAlpha()) : 0
+
+        isPeekActive := true
+        lastMonitorHotkeyTick := A_TickCount
+
+        peekBypass := true
+        try {
+            if (peekSavedPrimary > 0) {
+                StartPrimaryOverlayFade(0, 60)
+            }
+            if (peekSavedExtra > 0) {
+                StartExtraFade(0, 60)
+            }
+        } finally {
+            peekBypass := false
+        }
+        UpdateCursorVisibility()
     } finally {
-        peekBypass := false
+        Critical(prevCrit)
     }
-    UpdateCursorVisibility()
 }
 
 PeekEnd() {
@@ -399,56 +413,67 @@ PeekEnd() {
     global isManualBlackoutOn, isManualPrimaryDimOn, isAutoPrimaryDimmed, primaryPreDimAlpha, primaryAutoDimTick
     global isManualExtraDimOn, isAutoExtraDimmed, manualExtraMonSet, extraMonDimmedSet, extraMonPreDimSet
     global extraMonLastActiveTick, lastPrimaryActiveTick, lastPrimaryRealInputTick, lastExtraActiveTick
+    global isSessionLocked, isAutomationPaused
 
     if !isPeekActive {
         return
     }
-     Critical "On"
-    SetTimer(PeekKeyWatch, 0)
-    lastMonitorHotkeyTick := A_TickCount
-
-    ; put back EXACTLY what was saved on key-down (flags and idle timestamps), so nothing that happened during the peek survives
-    if IsObject(peekSavedPriState) {
-        s := peekSavedPriState
-        isManualBlackoutOn := s.blackout
-        isManualPrimaryDimOn := s.manualDim
-        isAutoPrimaryDimmed := s.autoDim
-        primaryPreDimAlpha := s.preDim
-        primaryAutoDimTick := s.dimTick
-        lastPrimaryActiveTick := s.priTick
-        lastPrimaryRealInputTick := s.priRealTick
-        lastExtraActiveTick := s.extTick
-        peekSavedPriState := ""
-    }
-    if IsObject(peekSavedExtraState) {
-        isManualExtraDimOn     := peekSavedExtraState.manualAll
-        isAutoExtraDimmed      := peekSavedExtraState.autoAny
-        manualExtraMonSet      := peekSavedExtraState.manualSet
-        extraMonDimmedSet      := peekSavedExtraState.autoSet
-        extraMonPreDimSet      := peekSavedExtraState.preSet
-        extraMonLastActiveTick := peekSavedExtraState.ticks
-        peekSavedExtraState    := ""
-    }
-
-    peekBypass := true
+    prevCrit := Critical("On")
     try {
-        if (peekSavedPrimary > 0) {
-            StartPrimaryOverlayFade(peekSavedPrimary)
+        SetTimer(PeekKeyWatch, 0)
+        if (isSessionLocked || isAutomationPaused) {
+            CancelPeekState()
+            UpdateCursorVisibility()
+            return
         }
-        if (peekSavedExtra > 0) {
-            StartExtraFade(peekSavedExtra)
-        }
-    } finally {
-        peekBypass := false
-    }
-    peekSavedPrimary := 0
-    peekSavedExtra   := 0
-    UpdateCursorVisibility()
+        lastMonitorHotkeyTick := A_TickCount
 
-    ; Resync idle baselines before re-enabling idle/wake checks so releasing Peek never counts as wake input
-    CheckIdleActivity(true)
-    FastWakePoll(true)
-    isPeekActive := false
+        ; put back EXACTLY what was saved on key-down (flags and idle timestamps), so nothing that happened during the peek survives
+        if IsObject(peekSavedPriState) {
+            s := peekSavedPriState
+            isManualBlackoutOn := s.blackout
+            isManualPrimaryDimOn := s.manualDim
+            isAutoPrimaryDimmed := s.autoDim
+            primaryPreDimAlpha := s.preDim
+            primaryAutoDimTick := s.dimTick
+            lastPrimaryActiveTick := s.priTick
+            lastPrimaryRealInputTick := s.priRealTick
+            lastExtraActiveTick := s.extTick
+            peekSavedPriState := ""
+        }
+        if IsObject(peekSavedExtraState) {
+            isManualExtraDimOn     := peekSavedExtraState.manualAll
+            isAutoExtraDimmed      := peekSavedExtraState.autoAny
+            manualExtraMonSet      := peekSavedExtraState.manualSet
+            extraMonDimmedSet      := peekSavedExtraState.autoSet
+            extraMonPreDimSet      := peekSavedExtraState.preSet
+            extraMonLastActiveTick := peekSavedExtraState.ticks
+            peekSavedExtraState    := ""
+        }
+
+        peekBypass := true
+        try {
+            if (peekSavedPrimary > 0) {
+                StartPrimaryOverlayFade(peekSavedPrimary)
+            }
+            if (peekSavedExtra > 0) {
+                StartExtraFade(peekSavedExtra)
+            }
+        } finally {
+            peekBypass := false
+        }
+        peekSavedPrimary := 0
+        peekSavedExtra   := 0
+        isPeekActive := false
+        UpdateCursorVisibility()
+
+        ; Resync idle baselines before re-enabling idle/wake checks so releasing Peek never counts as wake input
+        CheckIdleActivity(true)
+        FastWakePoll(true)
+    } finally {
+        isPeekActive := false
+        Critical(prevCrit)
+    }
 }
 
 RegisterUtilityHotkeys()

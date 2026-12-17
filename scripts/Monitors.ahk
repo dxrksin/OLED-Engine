@@ -181,35 +181,42 @@ IsPointOnExtraMonitor(x, y) {
     return (GetExtraMonitorAtPoint(x, y) > 0)
 }
 OnDisplayOrPowerChange(wParam, lParam, msg, hwnd) {
-    global lastDisplayChangeTick
+    global lastDisplayChangeTick, powerResumePending
     ; WM_POWERBROADCAST also fires for harmless power events; only a resume from sleep matters here
     if (msg = 0x0218 && wParam != 0x7 && wParam != 0x12) {
         return
     }
+    if (msg = 0x0218) {
+        powerResumePending := true
+    }
     lastDisplayChangeTick := A_TickCount
     SetTimer(HandleDisplayOrPowerChange, -500)               ; a burst of messages becomes one handler run
-SetTimer(() => (IsObject(SettingsGui) ? BackdropCheckMonitorNow(SettingsGui.Hwnd, true) : 0), -150)
+    SetTimer(() => (IsObject(SettingsGui) ? BackdropCheckMonitorNow(SettingsGui.Hwnd, true) : 0), -150)
 }
 
 HandleDisplayOrPowerChange() {
     global isManualBlackoutOn, isManualPrimaryDimOn, isAutoPrimaryDimmed, isAutoExtraDimmed, isManualExtraDimOn
-    global manualExtraMonSet, cachedHdrState, Active_HDR_Mode, lastHdrCheckTick, lastConnectedMonitorCount, SettingsGui, SettingsActiveTab
-    global lastDisplayChangeTick
-    static lastSig := ""
+    global manualExtraMonSet, extraMonDimmedSet, extraMonPreDimSet, cachedHdrState, Active_HDR_Mode, lastHdrCheckTick
+    global lastConnectedMonitorCount, SettingsGui, SettingsActiveTab, lastDisplayChangeTick, powerResumePending
+    static lastSig := "", lastPrimaryIdx := 0
 
     InvalidateDisplayTopoCache()
+    priIdx := MonitorGetPrimary()
     newHdr := QueryWindowsPrimaryHdrState()
     newMonCount := GetDetectedMonitorCount()
+    wasPowerResume := IsSet(powerResumePending) && powerResumePending
+    powerResumePending := false
 
-    ; Some monitors re-announce the same setup again and again (VRR / HDR handshakes). If nothing really changed, leave everything alone.
-    sig := newMonCount "|" (newHdr ? "1" : "0")
+    ; Include primary index, bounds, and every monitor's HDR state so extra HDR toggles and primary swaps are never ignored
+    sig := newMonCount "|" priIdx "|" (newHdr ? "1" : "0")
     Loop newMonCount {
         try {
             MonitorGet(A_Index, &l, &t, &r, &b)
-            sig .= "|" l "," t "," r "," b
+            hInfo := (A_Index = priIdx) ? { enabled: newHdr } : GetMonitorHdrInfo(A_Index)
+            sig .= "|" l "," t "," r "," b "," (hInfo.enabled ? "1" : "0")
         }
     }
-    if (sig = lastSig) {
+    if (!wasPowerResume && sig = lastSig) {
         return
     }
     lastSig := sig
@@ -218,7 +225,29 @@ HandleDisplayOrPowerChange() {
     Active_HDR_Mode := newHdr
     lastHdrCheckTick := A_TickCount
     lastDisplayChangeTick := A_TickCount
-    DebugLogEvent("Display setup changed - " newMonCount " monitor(s) connected, Monitor 1 is in " (newHdr ? "HDR" : "SDR") " mode")
+    if wasPowerResume {
+        ResetAllIdleTimers()
+    }
+    DebugLogEvent("Display setup changed - " newMonCount " monitor(s) connected, Monitor " priIdx " is primary (" (newHdr ? "HDR" : "SDR") " mode)")
+
+    ; Drop any stale monitor indices (unplugged or promoted to Windows Primary)
+    if (newMonCount < lastConnectedMonitorCount) {
+        CancelPeekState()
+    }
+    for mSet in [manualExtraMonSet, extraMonDimmedSet, extraMonPreDimSet] {
+        stale := []
+        for idx, _ in mSet {
+            if (idx = priIdx || idx < 1 || idx > newMonCount) {
+                stale.Push(idx)
+            }
+        }
+        for idx in stale {
+            mSet.Delete(idx)
+        }
+    }
+    if (extraMonDimmedSet.Count = 0) {
+        isAutoExtraDimmed := false
+    }
 
     if (isManualBlackoutOn || isManualPrimaryDimOn || isAutoPrimaryDimmed) {
         PositionPrimaryOverlay()
@@ -231,23 +260,30 @@ HandleDisplayOrPowerChange() {
             isAutoExtraDimmed  := false
             isManualExtraDimOn := false
             manualExtraMonSet  := Map()
+            extraMonDimmedSet  := Map()
+            extraMonPreDimSet  := Map()
             StartExtraFade(0)
         } else {
             StartExtraFade(GetActiveExtraDimAlpha())
         }
+    } else if (newMonCount <= 1) {
+        StartExtraFade(0)
     }
     RearmManualWakeAnchors()
     RegisterAllMonitorHotkeys()
     SetupTrayMenu()
     SyncLiveHdrIndicators()
 
-    if (newMonCount != lastConnectedMonitorCount) {
+    if (newMonCount != lastConnectedMonitorCount || (lastPrimaryIdx && priIdx != lastPrimaryIdx)) {
         lastConnectedMonitorCount := newMonCount
+        lastPrimaryIdx := priIdx
         if IsObject(SettingsGui) {
             savedTab := SettingsActiveTab
             CloseSettingsGui()
             OpenSettingsGui(savedTab)
         }
+    } else if !lastPrimaryIdx {
+        lastPrimaryIdx := priIdx
     }
 }
 

@@ -75,7 +75,7 @@ HideTooltipWindows() {
 
 UpdateCursorVisibility() {
     global isManualBlackoutOn, isManualPrimaryDimOn, isAutoPrimaryDimmed, isTestingPrimaryDim, isCursorIdleHidden, areCursorsHidden, lastDisplayChangeTick
-    global isManualExtraDimOn, isAutoExtraDimmed, manualExtraMonSet, extraMonDimmedSet, eyedropperCursorActive
+    global isManualExtraDimOn, isAutoExtraDimmed, manualExtraMonSet, extraMonDimmedSet, eyedropperCursorActive, isPeekActive
     static busy := false
     static rcL := 0, rcT := 0, rcR := 0, rcB := 0, priIdx := 1, rcTick := 0, rcStamp := -1
     static arrowApplied := false, arrowMarkH := 0, tipTick := 0
@@ -84,10 +84,11 @@ UpdateCursorVisibility() {
     }
     busy := true
     try {
-        shouldHide := isCursorIdleHidden
+        peeking := IsSet(isPeekActive) && isPeekActive
+        shouldHide := !peeking && isCursorIdleHidden
         arrowOnly := false
-        primaryDimActive := isManualBlackoutOn || isManualPrimaryDimOn || isAutoPrimaryDimmed || isTestingPrimaryDim
-        extraDimActive := isManualExtraDimOn || isAutoExtraDimmed || manualExtraMonSet.Count > 0
+        primaryDimActive := !peeking && (isManualBlackoutOn || isManualPrimaryDimOn || isAutoPrimaryDimmed || isTestingPrimaryDim)
+        extraDimActive := !peeking && (isManualExtraDimOn || isAutoExtraDimmed || manualExtraMonSet.Count > 0)
         if (primaryDimActive || extraDimActive) {
             now := A_TickCount
             ; Monitor 1 geometry is cached (refreshed every 2 s and after any display change)
@@ -309,45 +310,49 @@ CursorHideGuard() {
     global isCursorIdleHidden, isManualBlackoutOn, isManualPrimaryDimOn, isAutoPrimaryDimmed, isTestingPrimaryDim
     global isManualExtraDimOn, isAutoExtraDimmed, manualExtraMonSet
     static recent := []
-    Critical
-    if !areCursorsHidden {
-        SetTimer(CursorHideGuard, 0)
-        recent := []
-        return
-    }
-    ; Failsafe: cursors are blank but nothing wants them hidden -> give them back
-    if (!isCursorIdleHidden && !isManualBlackoutOn && !isManualPrimaryDimOn && !isAutoPrimaryDimmed && !isTestingPrimaryDim
-        && !isManualExtraDimOn && !isAutoExtraDimmed && manualExtraMonSet.Count = 0) {
-        RestoreSystemCursors()
-        return
-    }
-    if eyedropperCursorActive {
-        return
-    }
-    ; [hide-fix-5] checks every cursor we blanked, not just 3
-    intact := true
-    for id, h in blankCursorHandles {
-        if (DllCall("LoadCursor", "Ptr", 0, "Ptr", id, "Ptr") != h && !IsSystemCursorBlank(id)) {
-            intact := false
-            break
+    prevCrit := Critical("On")
+    try {
+        if !areCursorsHidden {
+            SetTimer(CursorHideGuard, 0)
+            recent := []
+            return
         }
+        ; Failsafe: cursors are blank but nothing wants them hidden -> give them back
+        if (!isCursorIdleHidden && !isManualBlackoutOn && !isManualPrimaryDimOn && !isAutoPrimaryDimmed && !isTestingPrimaryDim
+            && !isManualExtraDimOn && !isAutoExtraDimmed && manualExtraMonSet.Count = 0) {
+            RestoreSystemCursors()
+            return
+        }
+        if eyedropperCursorActive {
+            return
+        }
+        ; [hide-fix-5] checks every cursor we blanked, not just 3
+        intact := true
+        for id, h in blankCursorHandles {
+            if (DllCall("LoadCursor", "Ptr", 0, "Ptr", id, "Ptr") != h && !IsSystemCursorBlank(id)) {
+                intact := false
+                break
+            }
+        }
+        if intact {
+            return
+        }
+        ; [hide-fix-5] Loop protection only: if we already re-applied 8 times in 5 s, allow 1 per second.
+        ; (The old 10 s back-off left the cursor visible for 10 s.)
+        now := A_TickCount
+        while (recent.Length && (now - recent[1]) > 5000) {
+            recent.RemoveAt(1)
+        }
+        if (recent.Length >= 8 && (now - recent[recent.Length]) < 1000) {
+            return
+        }
+        recent.Push(now)
+        cursorGuardReapplyCount += 1
+        DebugLogEvent("Cursor guard: blank cursors were replaced by something else - hiding them again (" recent.Length " in last 5 s)")
+        HideSystemCursors(true)
+    } finally {
+        Critical(prevCrit)
     }
-    if intact {
-        return
-    }
-    ; [hide-fix-5] Loop protection only: if we already re-applied 8 times in 5 s, allow 1 per second.
-    ; (The old 10 s back-off left the cursor visible for 10 s.)
-    now := A_TickCount
-    while (recent.Length && (now - recent[1]) > 5000) {
-        recent.RemoveAt(1)
-    }
-    if (recent.Length >= 8 && (now - recent[recent.Length]) < 1000) {
-        return
-    }
-    recent.Push(now)
-    cursorGuardReapplyCount += 1
-    DebugLogEvent("Cursor guard: blank cursors were replaced by something else - hiding them again (" recent.Length " in last 5 s)")
-    HideSystemCursors(true)
 }
 
 ; [hide-fix-5] Another program called SPI_SETCURSORS (or the theme changed): re-blank right away instead of waiting for a poll

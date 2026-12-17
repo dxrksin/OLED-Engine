@@ -26,6 +26,7 @@ OnSessionChangeMsg(wParam, lParam, msg, hwnd) {
     if (wParam = 0x7) {
         ; WTS_SESSION_LOCK
         isSessionLocked := true
+        CancelPeekState()
         DebugLogEvent("Windows locked - overlays removed, cursor and desktop icons restored")
         if isManualBlackoutOn {
             SetManualBlackout(false)
