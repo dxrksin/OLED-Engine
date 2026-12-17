@@ -848,12 +848,17 @@ ApplyNipProfile(nipPath, targetState := "", cfgOverride := 0) {
     }
 
     SetTimer(DismissNvpiImportPopup, 50)
-    ok := true
+    ok := false
     try {
-        RunWait('"' npi '" -silentImport "' nipPath '"', , "Hide")
+        rc := RunWait('"' npi '" -silentImport "' nipPath '"', , "Hide")
+        ok := (rc = 0)
     } catch {
+        ok := false
+    }
+    if !ok {
         try {
-            RunWait('"' npi '" "' nipPath '"', , "Hide")
+            rc2 := RunWait('"' npi '" "' nipPath '"', , "Hide")
+            ok := (rc2 = 0)
         } catch {
             ok := false
         }
@@ -900,13 +905,16 @@ GetProcessSnapshot() {
     if (hSnap = -1 || !hSnap) {
         return procs
     }
-    pe := Buffer(568, 0)
-    NumPut("UInt", 568, pe, 0)
+    peSize  := (A_PtrSize = 8) ? 568 : 556
+    ppidOff := (A_PtrSize = 8) ? 32 : 24
+    exeOff  := (A_PtrSize = 8) ? 44 : 36
+    pe := Buffer(peSize, 0)
+    NumPut("UInt", peSize, pe, 0)
     if DllCall("Process32FirstW", "Ptr", hSnap, "Ptr", pe.Ptr, "Int") {
         Loop {
             pid  := NumGet(pe, 8, "UInt")
-            ppid := NumGet(pe, 24, "UInt")
-            exe  := StrGet(pe.Ptr + 44, 260, "UTF-16")
+            ppid := NumGet(pe, ppidOff, "UInt")
+            exe  := StrGet(pe.Ptr + exeOff, 260, "UTF-16")
             fullPath := ""
             try fullPath := ProcessGetPath(pid)
             procs.Push({ pid: pid, ppid: ppid, exe: exe, path: fullPath })
@@ -932,9 +940,17 @@ IsDedicatedAppFolder(dirPath) {
         || norm = StrLower(A_WinDir "\system32")
         || norm = StrLower(A_WinDir "\syswow64")
         || norm = StrLower(A_ProgramFiles)
+        || norm = StrLower(A_ProgramFiles "\common files")
         || norm = "c:\program files (x86)"
+        || norm = "c:\program files (x86)\common files"
+        || norm = StrLower(EnvGet("ProgramData"))
         || norm = StrLower(EnvGet("LocalAppData"))
-        || norm = StrLower(EnvGet("AppData"))) {
+        || norm = StrLower(EnvGet("LocalAppData") "\programs")
+        || norm = StrLower(EnvGet("AppData"))
+        || norm = StrLower(A_Desktop)
+        || norm = StrLower(A_MyDocuments)
+        || norm = StrLower(EnvGet("USERPROFILE") "\downloads")
+        || InStr(norm, "\windowsapps")) {
         return false
     }
     return true
@@ -1004,17 +1020,29 @@ SuspendAppsForGame(gameExe, cfgOverride := 0) {
             workDir: launchDir
         }
 
+        ownPid := DllCall("GetCurrentProcessId", "UInt")
+        gameExeLow := StrLower(Trim(gameExe))
+        protectedPids := Map(ownPid, true)
+        if (gameExeLow != "") {
+            for p in snap {
+                if (StrLower(p.exe) = gameExeLow) {
+                    protectedPids[p.pid] := true
+                }
+            }
+        }
         killPids := Map()
         for pid, _ in seedPids {
-            killPids[pid] := true
+            if !protectedPids.Has(pid) {
+                killPids[pid] := true
+            }
         }
 
-        ; 1) Expand to all child/descendant processes spawned by the app
+        ; 1) Expand to all child/descendant processes spawned by the app (never self or the trigger game)
         added := true
         while added {
             added := false
             for p in snap {
-                if (!killPids.Has(p.pid) && killPids.Has(p.ppid)) {
+                if (!protectedPids.Has(p.pid) && !killPids.Has(p.pid) && killPids.Has(p.ppid)) {
                     killPids[p.pid] := true
                     added := true
                 }
@@ -1025,7 +1053,7 @@ SuspendAppsForGame(gameExe, cfgOverride := 0) {
         if IsDedicatedAppFolder(launchDir) {
             dirPrefix := StrLower(launchDir) "\"
             for p in snap {
-                if (!killPids.Has(p.pid) && p.path != "" && SubStr(StrLower(p.path), 1, StrLen(dirPrefix)) = dirPrefix) {
+                if (!protectedPids.Has(p.pid) && !killPids.Has(p.pid) && p.path != "" && SubStr(StrLower(p.path), 1, StrLen(dirPrefix)) = dirPrefix) {
                     killPids[p.pid] := true
                 }
             }
@@ -1033,13 +1061,13 @@ SuspendAppsForGame(gameExe, cfgOverride := 0) {
 
         ; Gracefully close main windows first
         for pid, _ in seedPids {
-            if (WinExist("ahk_pid " pid)) {
+            if (!protectedPids.Has(pid) && WinExist("ahk_pid " pid)) {
                 try WinClose("ahk_pid " pid)
             }
         }
         Sleep(250)
 
-        ; Force-terminate all remaining seed + linked processes
+        ; Force-terminate all remaining seed + linked processes (avoid /T so protected trigger games are never killed)
         for pid, _ in killPids {
             if ProcessExist(pid) {
                 try ProcessClose(pid)
@@ -1048,7 +1076,7 @@ SuspendAppsForGame(gameExe, cfgOverride := 0) {
         Sleep(100)
         for pid, _ in killPids {
             if ProcessExist(pid) {
-                try RunWait('taskkill /F /T /PID ' pid, , "Hide")
+                try RunWait('taskkill /F /PID ' pid, , "Hide")
             }
         }
     }

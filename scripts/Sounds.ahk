@@ -170,6 +170,8 @@ PlaySoundByName(name) {
                 return
         }
     }
+    ; Stop any in-flight async memory playback before releasing the previous buffer
+    DllCall("winmm\PlaySoundW", "Ptr", 0, "Ptr", 0, "UInt", 0)
     lastScaledBuf := ScaleWavBufferGain(cache[name], gain)
     ; SND_MEMORY | SND_ASYNC | SND_NODEFAULT - keep lastScaledBuf alive while playing asynchronously
     DllCall("winmm\PlaySoundW", "Ptr", lastScaledBuf, "Ptr", 0, "UInt", 0x7)

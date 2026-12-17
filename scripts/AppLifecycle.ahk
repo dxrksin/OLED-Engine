@@ -96,6 +96,8 @@ CleanupOnExit(exitReason, exitCode) {
     try LongIdleWakeAll()
     DebugLogEvent("OLED Engine stopped (" exitReason ")")
     for fn in [
+        (*) => DllCall("winmm\PlaySoundW", "Ptr", 0, "Ptr", 0, "UInt", 0),
+        (*) => NeverDim.PdhShutdown(),
         (*) => MediaSessionMonitor.Shutdown(),
         (*) => StopDesktopIconWinEventHook(),
         (*) => RestoreWindowsTaskbarAutoHideOnExit(),

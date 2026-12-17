@@ -1269,7 +1269,7 @@ UpdateTrayRefreshVisuals(force := false) {
         try {
             newIcon := (st.state = 0 && dimState = 0) ? hMinimalMonitorIcon : CreateMinimalistMonitorIcon(st.state, dimState)
             if newIcon {
-                TraySetIcon("HICON:" newIcon)
+                TraySetIcon("HICON:*" newIcon)
                 if (hActiveTrayIcon && hActiveTrayIcon != hMinimalMonitorIcon) {
                     try DllCall("DestroyIcon", "Ptr", hActiveTrayIcon)
                 }

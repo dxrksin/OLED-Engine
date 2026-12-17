@@ -639,7 +639,7 @@ hMenuAlertIcon                     := 0
 hMinimalMonitorIcon                := CreateMinimalistMonitorIcon(0)
 
 if hMinimalMonitorIcon {
-    try TraySetIcon("HICON:" hMinimalMonitorIcon)
+    try TraySetIcon("HICON:*" hMinimalMonitorIcon)
 }
 
 LoadOledCareState()

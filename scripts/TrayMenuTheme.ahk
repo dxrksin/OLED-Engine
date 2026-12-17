@@ -340,7 +340,7 @@ SetupTrayMenu() {
                         }
                         hMenuAlertIcon := CreateStatusCircleIcon(refreshSt.state)
                         if hMenuAlertIcon {
-                            tray.SetIcon(label, "HICON:" hMenuAlertIcon)
+                            tray.SetIcon(label, "HICON:*" hMenuAlertIcon)
                         }
                     }
                 }
@@ -407,7 +407,7 @@ SetupTrayMenu() {
             }
             hMenuAlertIcon := CreateStatusCircleIcon(refreshSt.state)
             if hMenuAlertIcon {
-                tray.SetIcon(alertLbl, "HICON:" hMenuAlertIcon)
+                tray.SetIcon(alertLbl, "HICON:*" hMenuAlertIcon)
             }
         }
     }

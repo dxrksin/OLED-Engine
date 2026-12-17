@@ -57,7 +57,7 @@ GetMonitorHdrInfo(monIdx) {
             flags2       := NumGet(colorBuf2, 20, "UInt")
             activeMode   := NumGet(colorBuf2, 32, "UInt") ; 0=SDR, 1=WCG, 2=HDR
             hdrSupported := (flags2 & 0x10) != 0
-            hdrEnabled   := hdrSupported && (((flags2 & 0x20) != 0) || activeMode = 2)
+            hdrEnabled   := hdrSupported && (activeMode = 2)
             return { supported: hdrSupported, enabled: hdrEnabled }
         }
     }
@@ -78,7 +78,7 @@ GetMonitorHdrInfo(monIdx) {
         bpc           := NumGet(colorBuf, 28, "UInt")
         advSupported  := (flags & 0x1) != 0
         advEnabled    := (flags & 0x2) != 0
-        forceDisabled := (flags & 0x4) != 0
+        forceDisabled := (flags & 0x8) != 0    ; bit 3 = advancedColorForceDisabled (bit 2 is wideColorEnforced)
 
         DllCall("RtlZeroMemory", "Ptr", sdrWhiteBuf.Ptr, "UPtr", 24)
         NumPut("UInt", 11, sdrWhiteBuf, 0)
@@ -89,8 +89,8 @@ GetMonitorHdrInfo(monIdx) {
         hasSdrWhiteLevel := (DllCall("user32\DisplayConfigGetDeviceInfo", "Ptr", sdrWhiteBuf.Ptr, "Int") = 0)
             && (NumGet(sdrWhiteBuf, 20, "UInt") >= 1000)
 
-        supported := advSupported && !forceDisabled && (bpc >= 10 || encoding = 3) && hasSdrWhiteLevel
-        enabled   := supported && (advEnabled || encoding = 3)
+        supported := advSupported && !forceDisabled && (bpc >= 10) && hasSdrWhiteLevel
+        enabled   := supported && advEnabled
         return { supported: supported, enabled: enabled }
     }
     return { supported: false, enabled: false }

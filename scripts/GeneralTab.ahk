@@ -109,7 +109,7 @@ BuildGeneralTab(g, tabs, lay, iconsTabIdx) {
     trayDraftRef     := draftTrayItems
     trayRefreshFn    := refreshTrayListView
 
-    lvTray.OnNotify(-108, OnLvBeginDrag)
+    lvTray.OnNotify(-109, OnLvBeginDrag)    ; LVN_BEGINDRAG (-109)
     lvTray.OnNotify(-12, OnLvCustomDraw)
 
     btnTrayUp.OnEvent("Click", (*) => (
@@ -251,7 +251,7 @@ HitTestTrayListViewRow() {
     NumPut("Int", py, hitBuf, 4)
     row := DllCall("SendMessage", "Ptr", trayListViewCtrl.Hwnd, "UInt", 0x1012, "Ptr", 0, "Ptr", hitBuf.Ptr, "Int") + 1
     if (row < 1) {
-        return 1
+        return (py <= 0) ? 1 : trayDraftRef.Length
     }
     if (row > trayDraftRef.Length) {
         return trayDraftRef.Length
@@ -266,7 +266,7 @@ SetTrayDropHighlight(row) {
     }
     if (dragTrayHighlightRow >= 1) {
         lvItemClear := Buffer(A_PtrSize * 9 + 16, 0)
-        NumPut("UInt", 0x0008, lvItemClear, 12)
+        NumPut("UInt", 0, lvItemClear, 12)
         NumPut("UInt", 0x0008, lvItemClear, 16)
         DllCall("SendMessage", "Ptr", trayListViewCtrl.Hwnd, "UInt", 0x102B, "Ptr", dragTrayHighlightRow - 1, "Ptr", lvItemClear.Ptr)
     }

@@ -93,13 +93,17 @@ LongIdleDdcPower(monIdx, turnOn) {
         if !DllCall("dxva2\GetPhysicalMonitorsFromHMONITOR", "Ptr", hMon, "UInt", cnt, "Ptr", pm, "Int") {
             return false
         }
-        Loop cnt {
-            hPhys := NumGet(pm, (A_Index - 1) * stride, "Ptr")
-            if (hPhys && DllCall("dxva2\SetVCPFeature", "Ptr", hPhys, "UChar", 0xD6, "UInt", turnOn ? 1 : 4, "Int")) {
-                ok := true
+        try {
+            Loop cnt {
+                hPhys := NumGet(pm, (A_Index - 1) * stride, "Ptr")
+                ; Windows dxva2 physical-monitor handles are 0-based (0x0 is a valid handle)
+                if DllCall("dxva2\SetVCPFeature", "Ptr", hPhys, "UChar", 0xD6, "UInt", turnOn ? 1 : 4, "Int") {
+                    ok := true
+                }
             }
+        } finally {
+            DllCall("dxva2\DestroyPhysicalMonitors", "UInt", cnt, "Ptr", pm)
         }
-        DllCall("dxva2\DestroyPhysicalMonitors", "UInt", cnt, "Ptr", pm)
     }
     return ok
 }

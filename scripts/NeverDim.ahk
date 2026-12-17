@@ -105,10 +105,17 @@ class NeverDim {
     }
 
     static PdhInit() {
+        static hPdh := 0
         if (this.PdhState != 0) {
             return (this.PdhState = 1)
         }
         this.PdhState := -1
+        if !hPdh {
+            hPdh := DllCall("LoadLibraryW", "WStr", "pdh.dll", "Ptr")
+            if !hPdh {
+                return false
+            }
+        }
         q := 0
         if (DllCall("pdh\PdhOpenQueryW", "Ptr", 0, "UPtr", 0, "Ptr*", &q, "UInt") != 0) {
             return false
@@ -123,6 +130,15 @@ class NeverDim {
         this.PdhCounter := c
         this.PdhState := 1
         return true
+    }
+
+    static PdhShutdown() {
+        if this.PdhQuery {
+            try DllCall("pdh\PdhCloseQuery", "Ptr", this.PdhQuery)
+            this.PdhQuery := 0
+            this.PdhCounter := 0
+            this.PdhState := 0
+        }
     }
 
     static SampleGpu(now) {
@@ -143,12 +159,23 @@ class NeverDim {
             return
         }
         own := DllCall("GetCurrentProcessId", "UInt")
+        itemStride := (A_PtrSize = 8) ? 24 : 16
+        cstatusOff := A_PtrSize
+        valOff     := (A_PtrSize = 8) ? 16 : 8
         Loop count {
-            off := (A_Index - 1) * 24
-            if (NumGet(buf, off + 16, "Double") <= 0) {
+            off := (A_Index - 1) * itemStride
+            cstatus := NumGet(buf, off + cstatusOff, "UInt")
+            if (cstatus != 0 && cstatus != 1) {
                 continue
             }
-            name := StrGet(NumGet(buf, off, "Ptr"), "UTF-16")
+            if (NumGet(buf, off + valOff, "Double") <= 0) {
+                continue
+            }
+            namePtr := NumGet(buf, off, "Ptr")
+            if !namePtr {
+                continue
+            }
+            name := StrGet(namePtr, "UTF-16")
             if (!InStr(name, "engtype_VideoEncode") || !RegExMatch(name, "pid_(\d+)_", &m)) {
                 continue
             }

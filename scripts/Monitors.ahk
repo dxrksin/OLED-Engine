@@ -120,7 +120,7 @@ GetFriendlyMonitorName(monIdx) {
         monDev := Buffer(840, 0)
         NumPut("UInt", 840, monDev, 0)
         if DllCall("user32\EnumDisplayDevicesW", "Str", gdiName, "UInt", 0, "Ptr", monDev.Ptr, "UInt", 0, "Int") {
-            monStr := Trim(StrGet(monDev.Ptr + 72, 128, "UTF-16"))
+            monStr := Trim(StrGet(monDev.Ptr + 68, 128, "UTF-16"))
             if (monStr != "" && monStr != "Generic PnP Monitor" && monStr != "Generic Monitor") {
                 return monStr
             }

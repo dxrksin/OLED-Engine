@@ -14,9 +14,10 @@ QueryWindowsTaskbarAutoHide() {
     abd := Buffer(A_PtrSize = 8 ? 48 : 36, 0)
     NumPut("UInt", abd.Size, abd, 0)
     hwndTray := DllCall("FindWindow", "Str", "Shell_TrayWnd", "Ptr", 0, "Ptr")
-    if hwndTray {
-        NumPut("Ptr", hwndTray, abd, A_PtrSize)
+    if (!hwndTray || DllCall("IsHungAppWindow", "Ptr", hwndTray, "Int")) {
+        return false
     }
+    NumPut("Ptr", hwndTray, abd, A_PtrSize)
     state := DllCall("shell32\SHAppBarMessage", "UInt", ABM_GETSTATE, "Ptr", abd.Ptr, "UInt")
     return (state & ABS_AUTOHIDE) != 0
 }
@@ -32,7 +33,7 @@ SetWindowsTaskbarAutoHide(enable) {
     }
     NumPut("Ptr", hwndTray, abd, A_PtrSize)
     stateVal := enable ? ABS_AUTOHIDE : ABS_ALWAYSONTOP
-    NumPut("Ptr", stateVal, abd, A_PtrSize = 8 ? 40 : 28)
+    NumPut("Ptr", stateVal, abd, A_PtrSize = 8 ? 40 : 32)
     DllCall("shell32\SHAppBarMessage", "UInt", ABM_SETSTATE, "Ptr", abd.Ptr, "UInt")
     ; (The old system-wide "TraySettings" broadcast was removed: it made every window, including a busy Explorer, process a message at once.)
     return true
