@@ -194,8 +194,11 @@ SetCtl(ctrl, val) {
 
 ResetGeneralTab(ui) {
     global trayDraftRef, trayRefreshFn, Default_Media_Player_Processes, Default_Browser_Processes
-    SetCtl(ui.startWin, 1)
-    SetCtl(ui.startMin, 1)
+    SetCtl(ui.startWin, 0)
+    SetCtl(ui.startMin, 0)
+    if ui.HasOwnProp("hideTray") {
+        SetCtl(ui.hideTray, 0)
+    }
     SetCtl(ui.share, 1)
     ui.comp.Value := ""
     ui.excluded.Value := ""
@@ -235,7 +238,12 @@ ResetCareTab(ui) {
         SetCtl(tb.sld, 60)
         tb.pct.Text := "60%"
         tb.ddl.Value := 1
-        SetControlsEnabled([tb.sty, tb.lbl, tb.sld, tb.pct, tb.lblM, tb.ddl], false)
+        if tb.HasOwnProp("hover") {
+            SetCtl(tb.hover, 1)
+            SetControlsEnabled([tb.sty, tb.lbl, tb.sld, tb.pct, tb.lblM, tb.ddl, tb.hover], false)
+        } else {
+            SetControlsEnabled([tb.sty, tb.lbl, tb.sld, tb.pct, tb.lblM, tb.ddl], false)
+        }
         TaskbarDimming.Preview()
     }
 }

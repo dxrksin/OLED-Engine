@@ -259,8 +259,9 @@ BuildExtraMonitorTab(g, tabs, tabIdx, mIdx, darkMode) {
 
     btnReset.OnEvent("Click", (*) => (
         chkAuto.Value := 1,
+        ddlWake.Value := 1,
         chkHdrSdr.Value := 0,
-        chkCompSdr.Value := mHdr.supported ? 1 : 0,
+        chkCompSdr.Value := 0,
         udSdrDesk.Value := 15, udSdrNorm.Value := 5, udSdrComp.Value := 5, udSdrPause.Value := 10,
         udHdrDesk.Value := 15, udHdrNorm.Value := 5, udHdrComp.Value := 5, udHdrPause.Value := 10,
         sldDark.Value := 73, txtDark.Text := "73%", chkBlk.Value := 0,
@@ -268,8 +269,9 @@ BuildExtraMonitorTab(g, tabs, tabIdx, mIdx, darkMode) {
         sldFade.Value := 300, txtFade.Text := "300 ms", chkGentle.Value := 0,
         chkWakeAll.Value := 0, SyncWakeAllChecks(chkWakeAll),
         SetControlsEnabled(allCtrls, true),
-       curInfo := GetMonitorHdrInfo(mIdx),
+        curInfo := GetMonitorHdrInfo(mIdx),
         UpdateSdrHdrSwitchVisual(swMon, curInfo.supported, curInfo.enabled, true),
+        applyLayout(),
         SetControlsEnabled(autoOnlyCtrls, !!chkAuto.Value),
         SyncHdrSwitchMaster(swMon),
         MarkSettingsDirty()

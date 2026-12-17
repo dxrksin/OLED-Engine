@@ -76,7 +76,7 @@ InitGameAutomation(TargetGui, TabControl, TabName := "Automation") {
     GaStyle(AutoUI["ChkGsync"], dark)
     GaTip(AutoUI["ChkGsync"], "When enabled, switches G-Sync OFF when a trigger game starts and back ON when it exits. Turn off to use app close/reopen automation without changing G-Sync.")
 
-    AutoUI["TxtStatus"] := TargetGui.AddText("x252 y45 w272 h18 Right +0x100 +0x200 -Wrap", GetAutomationStatusText())
+    AutoUI["TxtStatus"] := TargetGui.AddText("x252 y45 w176 h18 Right +0x100 +0x200 -Wrap", GetAutomationStatusText())
     GaStyleStatusLabel()
 
     AutoUI["TxtGsyncControl"] := TargetGui.AddText("x252 y+2 w272 h16 Right +0x100 +0x200 -Wrap", GetGsyncControlStatusText())
@@ -448,7 +448,7 @@ GaResizeAutomation(guiW, guiH) {
     rightColX := 28 + colW + 8
 
    try {
-        AutoUI["TxtStatus"].Move(252,, rightEdge - 252)
+        AutoUI["TxtStatus"].Move(252,, Max(120, rightEdge - 252 - 96))
         if AutoUI.Has("PicBadge") {
             AutoUI["PicBadge"].Move(rightEdge - 88, 44)
         }
@@ -572,6 +572,7 @@ OpenNvpiGuidePopup() {
     BtnOk := Guide.AddButton("x400 y426 w104 h28 Default", "Got It")
     BtnOk.OnEvent("Click", (*) => Guide.Destroy())
     Guide.OnEvent("Escape", (*) => Guide.Destroy())
+    Guide.OnEvent("Close", (*) => Guide.Destroy())
 
     for c in [t1, t2, t3, tAdmin, BtnOk] {
         GaStyle(c, dark)
@@ -962,11 +963,15 @@ IsDedicatedAppFolder(dirPath) {
     if (parts.Length < 3) {
         return false
     }
+    prog64 := StrLower(RTrim(EnvGet("ProgramW6432"), "\"))
     if (norm = StrLower(A_WinDir)
         || norm = StrLower(A_WinDir "\system32")
         || norm = StrLower(A_WinDir "\syswow64")
         || norm = StrLower(A_ProgramFiles)
         || norm = StrLower(A_ProgramFiles "\common files")
+        || (prog64 != "" && (norm = prog64 || norm = prog64 "\common files"))
+        || norm = "c:\program files"
+        || norm = "c:\program files\common files"
         || norm = "c:\program files (x86)"
         || norm = "c:\program files (x86)\common files"
         || norm = StrLower(EnvGet("ProgramData"))
@@ -1257,6 +1262,9 @@ OpenProcessPicker(targetKey, customCallback := 0) {
     Picker.Show("Center")
 }
 GaLockDarkSearchBox(guiObj, lblCtrl, editCtrl) {
+    if !GaIsDarkMode() {
+        return
+    }
     try {
         guiObj.BackColor := "141414"
     }
@@ -1713,10 +1721,16 @@ GaPlaceStatusIcon(shown := unset) {
     try {
         st := AutoUI["TxtStatus"]
         st.GetPos(&tx, &ty, &tw, &th)
-        textW := GaMeasureText(st, st.Text)
+        textW := Round(GaMeasureText(st, st.Text) / (A_ScreenDPI / 96.0))
         align := WinGetStyle("ahk_id " st.Hwnd) & 3    ; SS_LEFT 0, SS_CENTER 1, SS_RIGHT 2
-        textLeft := (align = 2) ? (tx + tw - textW) : (align = 1) ? (tx + (tw - textW) // 2) : tx
-        iconX := Min(textLeft + textW + 6, tx + tw - 22)    ; 6 px gap, never past the right edge of the label
+        if (align = 2) {
+            ; Right-aligned text sits beside PicBadge on the right: place the game icon to the left of the text
+            textLeft := tx + tw - textW
+            iconX := Max(tx, textLeft - 26)
+        } else {
+            textLeft := (align = 1) ? (tx + (tw - textW) // 2) : tx
+            iconX := Min(textLeft + textW + 6, tx + tw - 22)
+        }
         AutoUI["PicGame"].Move(iconX, ty + (th - 22) // 2)    ; vertically centred on the text line
     }
 }

@@ -34,7 +34,9 @@ BuildAboutTab(g, tabs, lay, aboutTabIdx, tabH) {
     StyleControlTheme(chkAutoUpd, UI_Dark_Mode)
     RegisterTip(chkAutoUpd, "Quietly checks GitHub for a newer version about 30 seconds after OLED Engine starts, and shows a tray notice if one exists. Saved instantly.")
     chkAutoUpd.OnEvent("Click", (ctl, *) => IniWrite(ctl.Value ? 1 : 0, IniPath, "Updates", "AutoCheck"))
-    txtUpdStatus := g.AddText("x" (lay.ix + lay.iw - 330) " y" (aboutY + 54) " w330 h20 +Right", "")
+    updX := lay.ix + 292
+    updW := Max(80, lay.ix + lay.iw - updX)
+    txtUpdStatus := g.AddText("x" updX " y" (aboutY + 54) " w" updW " h20 +Right", "")
     StyleControlTheme(txtUpdStatus, UI_Dark_Mode, true)
     SetUpdateStatusCtrl(txtUpdStatus)
 
@@ -316,7 +318,7 @@ BuildAboutTab(g, tabs, lay, aboutTabIdx, tabH) {
 AddChangelogRichEdit(g, x, y, w, h, entries, dark) {
     global ThemeSurfaceRgb
     static hLib := DllCall("LoadLibrary", "Str", "Msftedit.dll", "Ptr")
-       re := g.AddCustom("ClassRICHEDIT50W x" x " y" y " w" w " h" h " +0x4 +0x40 +0x800 +0x200000 +E0x200 -Tabstop")
+       re := g.AddCustom("ClassRICHEDIT50W x" x " y" y " w" w " h" h " +0x4 +0x40 +0x800 +0x200000 +E0x200")
     hwnd := re.Hwnd
     try DllCall("uxtheme\SetWindowTheme", "Ptr", hwnd, "Str", dark ? "DarkMode_Explorer" : "Explorer", "Ptr", 0)
 

@@ -765,10 +765,18 @@ SaveSettingsToScript() {
 }
 
 SetScriptVar(&code, varName, val, isString := false) {
-    escaped   := isString ? StrReplace(StrReplace(val, "``", "````"), '"', '`"') : String(val)
-    formatted := isString ? '"' escaped '"' : escaped
+    if isString {
+        escaped := StrReplace(String(val), "``", "````")
+        escaped := StrReplace(escaped, "`r", "``r")
+        escaped := StrReplace(escaped, "`n", "``n")
+        escaped := StrReplace(escaped, ";", "``;")
+        escaped := StrReplace(escaped, '"', '``"')
+        formatted := '"' escaped '"'
+    } else {
+        formatted := String(val)
+    }
     safeVal   := StrReplace(formatted, "$", "$$")
-    code      := RegExReplace(code, "m)^(\s*" varName "\s*:=\s*)(?:`"(?:``.|[^`"\r\n])*`"|[^\r\n]*?)([ \t]+;[^\r\n]*)?[ \t]*$", "${1}" safeVal "${2}", , 1)
+    code      := RegExReplace(code, "m`a)^(\s*" varName "\s*:=\s*)(?:`"(?:``.|[^`"\r\n])*`"|[^\r\n]*?)([ \t]+;[^\r\n]*)?[ \t]*$", "${1}" safeVal "${2}", , 1)
 }
 
 ParseCompGamesList() {

@@ -1685,16 +1685,16 @@ class PanelZones {
         tb.AddText("xm y+10 w62 +0x100", "Edge offsets")
         tb.AddText("x+4 w28 +0x100", "Left")
         edL := tb.AddEdit("x+2 w46 Number Limit5")
-        tb.AddUpDown("Range0-5000")
+        tb.AddUpDown("+0x80 Range0-5000")
         tb.AddText("x+6 w26 +0x100", "Top")
         edT := tb.AddEdit("x+2 w46 Number Limit5")
-        tb.AddUpDown("Range0-5000")
+        tb.AddUpDown("+0x80 Range0-5000")
         tb.AddText("x+6 w34 +0x100", "Right")
         edR := tb.AddEdit("x+2 w46 Number Limit5")
-        tb.AddUpDown("Range0-5000")
+        tb.AddUpDown("+0x80 Range0-5000")
         tb.AddText("x+6 w44 +0x100", "Bottom")
         edB := tb.AddEdit("x+2 w46 Number Limit5")
-        tb.AddUpDown("Range0-5000")
+        tb.AddUpDown("+0x80 Range0-5000")
         chkInv := tb.AddCheckbox("xm y+8 w520", "Invert: dim the whole window except this zone")
         cnt := tb.AddText("xm y+10 w150 +0x100", "Zones added: 0")
         btnAdd    := tb.AddButton("x+6 w92 Default", "Add Zone")
@@ -1780,9 +1780,15 @@ class PanelZones {
         Hotkey("Escape", cancelFn, "On")
 
         try {
-            ; place the toolbar above the window if there is room, otherwise inside its top edge
+            ; place the toolbar above the window if there is room, otherwise inside its top edge (use physical rect to match rc)
             tb.Show("NA")
-            tb.GetPos(, , &tbW, &tbH)
+            tbRc := Buffer(16, 0)
+            if DllCall("GetWindowRect", "Ptr", tb.Hwnd, "Ptr", tbRc) {
+                tbW := NumGet(tbRc, 8, "Int") - NumGet(tbRc, 0, "Int")
+                tbH := NumGet(tbRc, 12, "Int") - NumGet(tbRc, 4, "Int")
+            } else {
+                tb.GetPos(, , &tbW, &tbH)
+            }
             tx := rc.l + Max(0, (w - tbW) // 2)
             ty := (rc.t - tbH - 8 >= 0) ? rc.t - tbH - 8 : rc.t + 8
             WinMove(tx, ty, , , "ahk_id " tb.Hwnd)
@@ -2685,7 +2691,18 @@ class PanelZones {
     static _FitCols(lv) {
         rc := Buffer(16, 0)
         DllCall("GetClientRect", "Ptr", lv.Hwnd, "Ptr", rc)
-        usable := NumGet(rc, 8, "Int") - DllCall("GetSystemMetrics", "Int", 2, "Int") - 2
+        ; GetClientRect returns physical px while lv.ModifyCol() scales by A_ScreenDPI / 96 — unscale once
+        dpi := 0
+        try dpi := DllCall("user32\GetDpiForWindow", "Ptr", lv.Hwnd, "UInt")
+        vscroll := 0
+        if (dpi > 0) {
+            try vscroll := DllCall("user32\GetSystemMetricsForDpi", "Int", 2, "UInt", dpi, "Int")
+        }
+        if (vscroll <= 0) {
+            vscroll := DllCall("GetSystemMetrics", "Int", 2, "Int")
+        }
+        physUsable := NumGet(rc, 8, "Int") - vscroll - 2
+        usable := Floor(physUsable / (A_ScreenDPI / 96.0))
         if (usable < 100) {
             usable := 100
         }

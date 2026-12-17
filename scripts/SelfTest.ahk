@@ -312,32 +312,20 @@ class SelfTest {
             this.Add("Desktop icons", "SKIP", "a rename / right-click menu is open on the desktop")
             return
         }
-        key := 0, a := 255, fl := 0
         hid := false
         try {
             ApplyDesktopListViewAlpha(lv, 0)
             Sleep(120)
-            if DllCall("GetLayeredWindowAttributes", "Ptr", lv, "UInt*", &key, "UChar*", &a, "UInt*", &fl, "Int") {
-                hid := (a <= 1)
-            }
+            hid := !DllCall("IsWindowVisible", "Ptr", lv, "Int")
         } finally {
             ApplyDesktopListViewAlpha(lv, IconVisibleAlpha())
         }
         Sleep(120)
-        ex := DllCall("GetWindowLongPtr", "Ptr", lv, "Int", -20, "Ptr")
-        restored := false
-        if !(ex & 0x80000) {
-            restored := true
-        } else {
-            a2 := 0
-            if DllCall("GetLayeredWindowAttributes", "Ptr", lv, "UInt*", &key, "UChar*", &a2, "UInt*", &fl, "Int") {
-                restored := (a2 = IconVisibleAlpha())
-            }
-        }
+        restored := !!DllCall("IsWindowVisible", "Ptr", lv, "Int")
         if (hid && restored) {
             this.Add("Desktop icons", "PASS", "hid and restored OK (" cfg ")")
         } else {
-            this.Add("Desktop icons", "FAIL", "hidden=" (hid ? "yes" : "NO (alpha " a ")") ", restored=" (restored ? "yes" : "NO") " (" cfg ")")
+            this.Add("Desktop icons", "FAIL", "hidden=" (hid ? "yes" : "NO") ", restored=" (restored ? "yes" : "NO") " (" cfg ")")
         }
     }
 

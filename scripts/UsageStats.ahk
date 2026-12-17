@@ -1093,8 +1093,13 @@ class UsageStats {
             }
             boxW := Max(Round(slotW), labelPx)
             lx := Max(4, Round(PX + (i - 1) * slotW + slotW / 2 - boxW / 2))
-            UsageStats._SetText(lbl, (Mod(i - 1, step) = 0) ? UsageStats._BucketLabel(b, mode, n) : "")
-            UsageStats._Place(lbl, lx, base + 6, boxW, 34)
+            if (Mod(i - 1, step) = 0) {
+                UsageStats._SetText(lbl, UsageStats._BucketLabel(b, mode, n))
+                UsageStats._Place(lbl, lx, base + 6, boxW, 34)
+            } else {
+                UsageStats._SetText(lbl, "")
+                UsageStats._Place(lbl, 0, 0, 0, 0)
+            }
             UsageStats._CTips[i] := UsageStats._BucketTip(b, mode)
         }
 

@@ -1818,7 +1818,7 @@ OpenSettingsGui(initialTab := 0) {
         SettingsApplyBtn := btnApply
         resetStore := TabResetStore()
         resetStore.Clear()
-        genUi := {startWin: chkStartWin, startMin: chkStartMin, share: chkShareNever, comp: edtCompGames
+        genUi := {startWin: chkStartWin, startMin: chkStartMin, hideTray: chkHideTray, share: chkShareNever, comp: edtCompGames
             , excluded: edtExcludedProcs, players: edtMediaPlayers, browsers: edtBrowsers}
         careUi := {deskHide: chkDeskHide, cursorHide: chkCursorHide, deskIdle: edtDeskIdle, remind: chkRefreshRem
             , days: edtRefreshDays, hours: edtRefreshHours, mins: edtRefreshMins, style: ddlAlertStyle

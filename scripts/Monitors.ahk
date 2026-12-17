@@ -545,6 +545,9 @@ BuildPrimaryMonitorTab(g, tabs, lay, priIdx, priHdrInfo, liveHdr) {
     }
 
     btnResetPri.OnEvent("Click", (*) => ( chkPriAuto.Value := 1,
+        ddlPriWake.Value := 1,
+        chkHdrSdr.Value := priHdrInfo.supported ? 1 : 0,
+        chkCompSdr.Value := 0,
         udSdrDesk.Value := 23,
         udSdrNorm.Value := 35,
         udSdrComp.Value := 45,
@@ -567,6 +570,7 @@ BuildPrimaryMonitorTab(g, tabs, lay, priIdx, priHdrInfo, liveHdr) {
         SetControlsEnabled(allMainCtrls, true),
         swEntry := EnsureHdrSwitchEntry(swPriHdr, priIdx, priHdrInfo.supported, liveHdr, true),
         UpdateSdrHdrSwitchVisual(swPriHdr, priHdrInfo.supported, IsObject(swEntry) ? swEntry.enabled : liveHdr, true),
+        ApplyProfileLayout(),
         SetControlsEnabled(autoOnlyMain, !!chkPriAuto.Value),
         SyncHdrSwitchMaster(swPriHdr),
         MarkSettingsDirty()

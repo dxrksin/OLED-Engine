@@ -560,7 +560,7 @@ class ZoneDimming {
         lblSL := guiObj.AddText(Format("x{} y{} w46 +0x100", x + 14, row2Y + 3), "Left")
         ZoneDimming._Controls["LblSL"] := lblSL
         edSL := guiObj.AddEdit(Format("x{} y{} w60", x + 60, row2Y), "0")
-        udSL := guiObj.AddUpDown("Range-1000-1000", 0)
+        udSL := guiObj.AddUpDown("+0x80 Range-1000-1000", 0)
         ZoneDimming._Controls["UdSL"] := udSL
         ZoneDimming._Controls["EdSL"] := edSL
         edSL.OnEvent("Change", (*) => ZoneDimming._OnSideEdit())
@@ -568,7 +568,7 @@ class ZoneDimming {
                 lblSR := guiObj.AddText(Format("x{} y{} w46 +0x100", x + 134, row2Y + 3), "Right")
         ZoneDimming._Controls["LblSR"] := lblSR
         edSR := guiObj.AddEdit(Format("x{} y{} w60", x + 182, row2Y), "0")
-        udSR := guiObj.AddUpDown("Range-1000-1000", 0)
+        udSR := guiObj.AddUpDown("+0x80 Range-1000-1000", 0)
         ZoneDimming._Controls["UdSR"] := udSR
         ZoneDimming._Controls["EdSR"] := edSR
         edSR.OnEvent("Change", (*) => ZoneDimming._OnSideEdit())
@@ -704,7 +704,18 @@ static ApplyTheme() {
     static _FitCols(lv) {
         rc := Buffer(16, 0)
         DllCall("GetClientRect", "Ptr", lv.Hwnd, "Ptr", rc)
-        usable := NumGet(rc, 8, "Int") - DllCall("GetSystemMetrics", "Int", 2, "Int") - 2
+        ; GetClientRect returns physical px while lv.ModifyCol() scales by A_ScreenDPI / 96 — unscale once
+        dpi := 0
+        try dpi := DllCall("user32\GetDpiForWindow", "Ptr", lv.Hwnd, "UInt")
+        vscroll := 0
+        if (dpi > 0) {
+            try vscroll := DllCall("user32\GetSystemMetricsForDpi", "Int", 2, "UInt", dpi, "Int")
+        }
+        if (vscroll <= 0) {
+            vscroll := DllCall("GetSystemMetrics", "Int", 2, "Int")
+        }
+        physUsable := NumGet(rc, 8, "Int") - vscroll - 2
+        usable := Floor(physUsable / (A_ScreenDPI / 96.0))
         if (usable < 120) {
             usable := 120
         }
