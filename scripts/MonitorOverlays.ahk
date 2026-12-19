@@ -12,12 +12,13 @@
 ; ==============================================================================
 
 SetManualBlackout(enable) {
-    global isManualBlackoutOn, isManualPrimaryDimOn, isAutoPrimaryDimmed
+    global isManualBlackoutOn, isManualPrimaryDimOn, isAutoPrimaryDimmed, primaryPreDimAlpha
 
     if enable {
         isManualBlackoutOn   := true
         isManualPrimaryDimOn := false
         isAutoPrimaryDimmed  := false
+        primaryPreDimAlpha   := 0
         ArmManualPrimaryWake()
 
         StartPrimaryOverlayFade(255)
@@ -108,11 +109,14 @@ ApplyPrimaryOverlayAlpha() {
 }
 
 PositionPrimaryOverlay() {
-    global PrimaryOverlayGui
-    MonitorGet(MonitorGetPrimary(), &mLeft, &mTop, &mRight, &mBottom)
+    global PrimaryOverlayGui, primaryPreDimAlpha
+    priIdx := MonitorGetPrimary()
+    MonitorGet(priIdx, &mLeft, &mTop, &mRight, &mBottom)
     w := mRight - mLeft
     h := mBottom - mTop
     if (w > 0 && h > 0) {
+        ; Click-only wake on the primary monitor absorbs the waking click instead of passing blind clicks through blackout
+        try PrimaryOverlayGui.Opt((GetWakeMode(priIdx) = 2 && primaryPreDimAlpha = 0) ? "-E0x20" : "+E0x20")
         PrimaryOverlayGui.Show("x" mLeft " y" mTop " w" w " h" h " NA")
         RaiseOverlayTopmost(PrimaryOverlayGui.Hwnd)
     }

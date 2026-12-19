@@ -70,8 +70,8 @@ BrowserChromeRejectReason(hwnd) {
     if (!DllCall("IsWindowVisible", "Ptr", hwnd, "Int") || DllCall("IsIconic", "Ptr", hwnd, "Int")) {
         return "hidden"
     }
-    style := DllCall("GetWindowLongPtr", "Ptr", hwnd, "Int", -16, "Ptr")
-    exStyle := DllCall("GetWindowLongPtr", "Ptr", hwnd, "Int", -20, "Ptr")
+    style := DllCall("GetWindowLongW", "Ptr", hwnd, "Int", -16, "UInt")
+    exStyle := DllCall("GetWindowLongW", "Ptr", hwnd, "Int", -20, "UInt")
     if (!(style & 0x20000) || (exStyle & 0x080000A0)) {
         return "style (no minimize box, or tool / no-activate / click-through window)"
     }
@@ -286,8 +286,10 @@ BrowserChromePlaceSides(e) {
             e.sg[i] := ""
         }
         ovHwnd := e.sov[i].Hwnd
-        if (DllCall("GetWindowLongPtr", "Ptr", ovHwnd, "Int", -8, "Ptr") != e.hwnd) {
-            DllCall("SetWindowLongPtr", "Ptr", ovHwnd, "Int", -8, "Ptr", e.hwnd, "Ptr")
+        getPtrFn := (A_PtrSize = 8) ? "GetWindowLongPtrW" : "GetWindowLongW"
+        setPtrFn := (A_PtrSize = 8) ? "SetWindowLongPtrW" : "SetWindowLongW"
+        if (DllCall(getPtrFn, "Ptr", ovHwnd, "Int", -8, "Ptr") != e.hwnd) {
+            DllCall(setPtrFn, "Ptr", ovHwnd, "Int", -8, "Ptr", e.hwnd, "Ptr")
             e.sshown[i] := false
         }
         if (e.alpha != e.sa[i]) {
@@ -308,7 +310,7 @@ BrowserChromePlaceSides(e) {
                 flags |= 0x0004
             } else if prev {
                 after := prev
-            } else if (DllCall("GetWindowLongPtr", "Ptr", e.hwnd, "Int", -20, "Ptr") & 0x8) {
+            } else if (DllCall("GetWindowLongW", "Ptr", e.hwnd, "Int", -20, "UInt") & 0x8) {
                 after := -1    ; browser itself is AlwaysOnTop
             }
         }
@@ -602,8 +604,10 @@ BrowserChromePlaceMain(e) {
         return
     }
     ; Owning ovHwnd to e.hwnd guarantees Windows never puts the browser in front of its own overlay on click
-    if (DllCall("GetWindowLongPtr", "Ptr", ovHwnd, "Int", -8, "Ptr") != e.hwnd) {
-        DllCall("SetWindowLongPtr", "Ptr", ovHwnd, "Int", -8, "Ptr", e.hwnd, "Ptr")
+    getPtrFn := (A_PtrSize = 8) ? "GetWindowLongPtrW" : "GetWindowLongW"
+    setPtrFn := (A_PtrSize = 8) ? "SetWindowLongPtrW" : "SetWindowLongW"
+    if (DllCall(getPtrFn, "Ptr", ovHwnd, "Int", -8, "Ptr") != e.hwnd) {
+        DllCall(setPtrFn, "Ptr", ovHwnd, "Int", -8, "Ptr", e.hwnd, "Ptr")
         e.shown := false
     }
     if (e.alpha != e.shownAlpha) {
@@ -627,7 +631,7 @@ BrowserChromePlaceMain(e) {
         flags |= 0x0004    ; SWP_NOZORDER
     } else if prev {
         after := prev
-    } else if (DllCall("GetWindowLongPtr", "Ptr", e.hwnd, "Int", -20, "Ptr") & 0x8) {
+    } else if (DllCall("GetWindowLongW", "Ptr", e.hwnd, "Int", -20, "UInt") & 0x8) {
         after := -1        ; HWND_TOPMOST if browser itself is AlwaysOnTop
     }
     DllCall("SetWindowPos", "Ptr", ovHwnd, "Ptr", after, "Int", e.x, "Int", e.y, "Int", e.w, "Int", e.h, "UInt", flags)
@@ -680,7 +684,7 @@ BrowserHasToolbarPopup(hwnd, e) {
         if (cName = "tooltips_class32") {        ; ignore webpage hover tooltips
             continue
         }
-        exPop := DllCall("GetWindowLongPtr", "Ptr", pop, "Int", -20, "Ptr")
+        exPop := DllCall("GetWindowLongW", "Ptr", pop, "Int", -20, "UInt")
         if ((exPop & 0x08000000) && (exPop & 0x80)) {        ; ignore passive tab-hover preview tooltips
             continue
         }

@@ -42,7 +42,7 @@ StripLocalEntries(name, text) {
             }
         }
         if !isLocal {
-            out .= line "`n"
+            out .= line "`r`n"
         }
     }
     return out
@@ -76,7 +76,7 @@ ExportSettings() {
                 continue
             }
             text := (name = "OLED Engine.presets.ini") ? FileRead(src, "UTF-8") : FileRead(src)
-            out .= "@@FILE " name "`n" RTrim(StripLocalEntries(name, text), "`n") "`n"
+            out .= "@@FILE " name "`n" RTrim(StripLocalEntries(name, text), "`r`n") "`n"
             count += 1
         }
         f := FileOpen(dest, "w", "UTF-8")
@@ -193,7 +193,7 @@ ImportSettings() {
     SkipCareSave := true    ; the exit handlers must not overwrite the OLED-care stats that were just imported
     SetTimer(SaveSettingsDeferred, 0)
     SetTimer(SavePresetsToIni, 0)
-    Reload()
+    SafeReload()
 }
 
 ; ------------------------------------------------------------------------------
@@ -230,8 +230,8 @@ SetCtl(ctrl, val) {
 
 ResetGeneralTab(ui) {
     global trayDraftRef, trayRefreshFn, Default_Media_Player_Processes, Default_Browser_Processes
-    SetCtl(ui.startWin, 1)
-    SetCtl(ui.startMin, 1)
+    SetCtl(ui.startWin, 0)
+    SetCtl(ui.startMin, 0)
     SetCtl(ui.share, 1)
     SetCtl(ui.hideTray, 0)
     ui.comp.Value := ""
@@ -246,10 +246,10 @@ ResetGeneralTab(ui) {
 }
 
 ResetCareTab(ui) {
-    SetCtl(ui.deskHide, 1)
+    SetCtl(ui.deskHide, 0)
     SetCtl(ui.cursorHide, 0)
     ui.deskIdle.Value := 5
-    SetCtl(ui.remind, 1)
+    SetCtl(ui.remind, 0)
     ui.days.Value := 7
     ui.hours.Value := 0
     ui.mins.Value := 0
@@ -292,7 +292,7 @@ ResetZonesTab() {
     SetCtl(ctl["sldDim"], 100)
     ctl["txtDim"].Text := "100%"
     SetCtl(ctl["sldFade"], 300)
-    ctl["txtFade"].Text := 300
+    ctl["txtFade"].Text := "300 ms"
     PanelZones._StopPreview()
     PanelZones._ApplyEnabled()
 }
@@ -416,7 +416,7 @@ RestoreSettingsBackup() {
         MsgBox("Restore failed part-way:`n" err.Message "`n`nYour previous settings were saved in the 'backups' folder (marked 'before restore').", "Restore Backup", "Icon!")
         return
     }
-    Reload()
+    SafeReload()
 }
 
 ; A restored file gets the same checks as an imported one

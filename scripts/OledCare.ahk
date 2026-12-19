@@ -95,8 +95,8 @@ LoadOledCareState() {
     ; Every value is read on its own: one blank or damaged key only loses that one number, not the ones after it
     ReadCareInt(section, key) {
         v := ""
-        try v := IniRead(CareStateIniPath, section, key, "0")
-        return IsInteger(v) ? Integer(v) : 0
+        try v := Trim(IniRead(CareStateIniPath, section, key, "0"))
+        return IsInteger(v) ? Max(0, Integer(v)) : 0
     }
     oledActiveMsSinceRefresh     := ReadCareInt("Care", "ActiveMsSinceRefresh")
     primaryDimmedMs              := ReadCareInt("Stats", "PrimaryDimmedMs")
@@ -110,18 +110,16 @@ LoadOledCareState() {
     ; per-monitor stats for the extra monitors (Stats tab shows one row each)
     Loop MAX_MONITORS {
         i := A_Index
-        try {
-            d := Integer(IniRead(CareStateIniPath, "Stats", "Mon" i "DimmedMs", "0"))
-            u := Integer(IniRead(CareStateIniPath, "Stats", "Mon" i "UndimmedMs", "0"))
-            tr := Integer(IniRead(CareStateIniPath, "Stats", "Mon" i "Triggers", "0"))
-            w := Integer(IniRead(CareStateIniPath, "Stats", "Mon" i "Wakes", "0"))
-            if (d || u || tr || w) {
-                st := GetExtraMonStat(i)
-                st.dim := d
-                st.undim := u
-                st.trig := tr
-                st.wake := w
-            }
+        d  := ReadCareInt("Stats", "Mon" i "DimmedMs")
+        u  := ReadCareInt("Stats", "Mon" i "UndimmedMs")
+        tr := ReadCareInt("Stats", "Mon" i "Triggers")
+        w  := ReadCareInt("Stats", "Mon" i "Wakes")
+        if (d || u || tr || w) {
+            st := GetExtraMonStat(i)
+            st.dim := d
+            st.undim := u
+            st.trig := tr
+            st.wake := w
         }
     }
 }
@@ -279,19 +277,20 @@ TickOledCare() {
         return
     }
 
-    isPrimaryDimOrBlackoutNow := isManualBlackoutOn || isManualPrimaryDimOn || isAutoPrimaryDimmed || (currentPrimaryAlpha >= 200)
+    priDdcOff := longIdleDdcOff.Has(MonitorGetPrimary())
+    isPrimaryDimOrBlackoutNow := isManualBlackoutOn || isManualPrimaryDimOn || isAutoPrimaryDimmed || (currentPrimaryAlpha >= 200) || priDdcOff
     if (isPrimaryDimOrBlackoutNow && !wasPrimaryDimOrBlackoutStat) {
         primaryDimBlackoutTriggers += 1
     } else if (!isPrimaryDimOrBlackoutNow && wasPrimaryDimOrBlackoutStat) {
         primaryWakeCount += 1
     }
     wasPrimaryDimOrBlackoutStat := isPrimaryDimOrBlackoutNow
-    ; Weekly report (scripts\UsageStats.ahk): memory only, no timer, no disk. 0 active / 1 idle dim / 2 manual dim / 3 manual blackout
-    try UsageStats.Tick(MonitorGetPrimary(), isManualBlackoutOn ? 3 : (isManualPrimaryDimOn ? 2 : (isPrimaryDimOrBlackoutNow ? 1 : 0)), delta)
+    ; Weekly report (scripts\UsageStats.ahk): memory only, no timer, no disk. 0 active / 1 idle dim / 2 manual dim / 3 manual blackout or screen off
+    try UsageStats.Tick(MonitorGetPrimary(), (isManualBlackoutOn || priDdcOff) ? 3 : (isManualPrimaryDimOn ? 2 : (isPrimaryDimOrBlackoutNow ? 1 : 0)), delta)
 
-       if isPrimaryDimOrBlackoutNow {
+    if isPrimaryDimOrBlackoutNow {
         primaryDimmedMs += delta
-        blackedOut := isManualBlackoutOn || currentPrimaryAlpha >= 255 || longIdleDdcOff.Has(MonitorGetPrimary())
+        blackedOut := isManualBlackoutOn || currentPrimaryAlpha >= 255 || priDdcOff
         if !blackedOut {
             oledActiveMsSinceRefresh += delta    ; dim keeps counting, blackout / screen off pauses
         }

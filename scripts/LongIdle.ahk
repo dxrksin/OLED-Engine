@@ -291,29 +291,33 @@ BuildLongIdleCareRows(g, dark, y1, y2) {
         SetControlsEnabled(monChks, on)
     }
 
-    Save() {
+    Save(forceAll := false) {
         global LongIdle_Off_Enabled, LongIdle_Off_Min, LongIdle_Off_Monitors
-        local v := PresetInt(edtLong.Value, 1440)
+        local v := PresetInt(edtLong.Value, 1440), missing, part, kept, m
         LongIdle_Off_Enabled := !!chkLong.Value
         ; A blank or 0 box (mid-typing) keeps the previous value, so it can never turn the screens off after 1 minute by accident
         ; The box holds minutes or hours (see the unit list); the stored value is always minutes
         if (v >= 1) {
             LongIdle_Off_Min := Min(1440, v * (ddlUnit.Value = 2 ? 60 : 1))    ; never more than 24 hours
         }
-        missing := ""
-        for part in StrSplit(LongIdle_Off_Monitors, ",", " `t") {
-            if (IsInteger(part) && part > monCount) {
-                missing .= "," part
-            }
-        }
-        if (missing = "") {
-            LongIdle_Off_Monitors := LongIdleSpecFromList(ReadPicks(), monCount)
+        if forceAll {
+            LongIdle_Off_Monitors := "all"
         } else {
-            kept := ""
-            for m in ReadPicks() {
-                kept .= "," m
+            missing := ""
+            for part in StrSplit(LongIdle_Off_Monitors, [",", ";", " "], " `t") {
+                if (IsInteger(part) && part > monCount) {
+                    missing .= "," part
+                }
             }
-            LongIdle_Off_Monitors := LTrim(kept missing, ",")
+            if (missing = "") {
+                LongIdle_Off_Monitors := LongIdleSpecFromList(ReadPicks(), monCount)
+            } else {
+                kept := ""
+                for m in ReadPicks() {
+                    kept .= "," m
+                }
+                LongIdle_Off_Monitors := LTrim(kept missing, ",")
+            }
         }
         SetStates()
         MarkSettingsDirty()
@@ -353,7 +357,7 @@ BuildLongIdleCareRows(g, dark, y1, y2) {
         }
         chkAll.Value := 1
         ui["busy"] := false
-        Save()
+        Save(true)
     }
 
     OnTest(*) {

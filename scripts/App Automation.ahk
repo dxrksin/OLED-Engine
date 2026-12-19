@@ -76,7 +76,7 @@ InitGameAutomation(TargetGui, TabControl, TabName := "Automation") {
     GaStyle(AutoUI["ChkGsync"], dark)
     GaTip(AutoUI["ChkGsync"], "When enabled, switches G-Sync OFF when a trigger game starts and back ON when it exits. Turn off to use app close/reopen automation without changing G-Sync.")
 
-    AutoUI["TxtStatus"] := TargetGui.AddText("x252 y45 w272 h18 Right +0x100 +0x200 -Wrap", GetAutomationStatusText())
+    AutoUI["TxtStatus"] := TargetGui.AddText("x252 y45 w176 h18 Right +0x100 +0x200 -Wrap", GetAutomationStatusText())
     GaStyleStatusLabel()
 
     AutoUI["TxtGsyncControl"] := TargetGui.AddText("x252 y+2 w272 h16 Right +0x100 +0x200 -Wrap", GetGsyncControlStatusText())
@@ -370,10 +370,14 @@ GetSelectedOrActiveGameLabel() {
 SelectInitialTriggerGame() {
     global DraftCfg, AutoUI
     if (DraftCfg["TriggerGames"].Length > 0) {
+        chosen := ""
         if AutoUI.Has("LbGames") {
-            try AutoUI["LbGames"].Choose(1)
+            try {
+                AutoUI["LbGames"].Choose(1)
+                chosen := Trim(AutoUI["LbGames"].Text)
+            }
         }
-        SetActiveGameEditor(DraftCfg["TriggerGames"][1])
+        SetActiveGameEditor(chosen != "" ? chosen : DraftCfg["TriggerGames"][1])
     } else {
         SetActiveGameEditor("")
     }
@@ -424,7 +428,7 @@ GaResizeAutomation(guiW, guiH) {
     rightColX := 28 + colW + 8
 
    try {
-        AutoUI["TxtStatus"].Move(252,, rightEdge - 252)
+        AutoUI["TxtStatus"].Move(252,, Max(120, rightEdge - 252 - 96))
         if AutoUI.Has("PicBadge") {
             AutoUI["PicBadge"].Move(rightEdge - 88, 44)
         }
@@ -955,12 +959,20 @@ RunAsDesktopUser(path, args := "", dir := "") {
         desktop := windows.FindWindowSW(0, 0, 8, ComValue(0x4003, hwndBuf.Ptr), 1)
         browser := ComObjQuery(desktop, "{4C96BE40-915C-11CF-99D3-00AA004AE837}", "{000214E2-0000-0000-C000-000000000046}")
         ComCall(15, browser, "Ptr*", &psv := 0)
+        if !psv {
+            return false
+        }
         iid := Buffer(16)
         NumPut("Int64", 0x20400, "Int64", 0x46000000000000C0, iid)
         try {
             ComCall(15, psv, "UInt", 0, "Ptr", iid, "Ptr*", &pdisp := 0)
         } finally {
-            ObjRelease(psv)
+            if psv {
+                ObjRelease(psv)
+            }
+        }
+        if !pdisp {
+            return false
         }
         ComValue(9, pdisp).Application.ShellExecute(path, args, dir)
         return true
@@ -1132,17 +1144,37 @@ SuspendAppsForGame(gameExe, cfgOverride := 0) {
             workDir: launchDir
         }
 
-        killPids := Map()
-        for pid, _ in seedPids {
-            killPids[pid] := true
+        ; Build protected PID set BEFORE seeding/expanding/closing so protected processes and trigger games
+        ; (and their children/helpers) can never be closed or traversed transitively.
+        own := DllCall("GetCurrentProcessId")
+        selfPath := StrLower(A_IsCompiled ? A_ScriptFullPath : A_AhkPath)
+        gameExes := Map(StrLower(Trim(gameExe)), true)
+        try {
+            sweepCfg := IsObject(cfgOverride) ? cfgOverride : AutoCfg
+            for tg in sweepCfg["TriggerGames"] {
+                gameExes[StrLower(Trim(tg))] := true
+            }
+        }
+        protectedPids := Map()
+        for p in snap {
+            if (p.pid = own || IsProtectedProcess(StrLower(p.exe)) || gameExes.Has(StrLower(p.exe)) || (p.path != "" && StrLower(p.path) = selfPath)) {
+                protectedPids[p.pid] := true
+            }
         }
 
-        ; 1) Expand to all child/descendant processes spawned by the app
+        killPids := Map()
+        for pid, _ in seedPids {
+            if !protectedPids.Has(pid) {
+                killPids[pid] := true
+            }
+        }
+
+        ; 1) Expand to all child/descendant processes spawned by the app (never crossing into protected/game processes)
         added := true
         while added {
             added := false
             for p in snap {
-                if (!killPids.Has(p.pid) && killPids.Has(p.ppid) && IsGenuineChildProcess(p.pid, p.ppid)) {
+                if (!protectedPids.Has(p.pid) && !killPids.Has(p.pid) && killPids.Has(p.ppid) && IsGenuineChildProcess(p.pid, p.ppid)) {
                     killPids[p.pid] := true
                     added := true
                 }
@@ -1153,7 +1185,7 @@ SuspendAppsForGame(gameExe, cfgOverride := 0) {
         if IsDedicatedAppFolder(launchDir) {
             dirPrefix := StrLower(launchDir) "\"
             for p in snap {
-                if (!killPids.Has(p.pid) && p.path != "" && SubStr(StrLower(p.path), 1, StrLen(dirPrefix)) = dirPrefix) {
+                if (!protectedPids.Has(p.pid) && !killPids.Has(p.pid) && p.path != "" && SubStr(StrLower(p.path), 1, StrLen(dirPrefix)) = dirPrefix) {
                     killPids[p.pid] := true
                 }
             }
@@ -1161,28 +1193,13 @@ SuspendAppsForGame(gameExe, cfgOverride := 0) {
 
         ; Gracefully close main windows first
         for pid, _ in seedPids {
-            if (WinExist("ahk_pid " pid)) {
+            if (!protectedPids.Has(pid) && WinExist("ahk_pid " pid)) {
                 try WinClose("ahk_pid " pid)
             }
         }
         Sleep(250)
 
         ; Force-terminate all remaining seed + linked processes
-        own := DllCall("GetCurrentProcessId")
-        selfPath := StrLower(A_IsCompiled ? A_ScriptFullPath : A_AhkPath)
-        ; The trigger games themselves must never be swept up as "children" or "same-folder helpers" of an app being closed
-        gameExes := Map(StrLower(Trim(gameExe)), true)
-        try {
-            sweepCfg := IsObject(cfgOverride) ? cfgOverride : AutoCfg
-            for tg in sweepCfg["TriggerGames"] {
-                gameExes[StrLower(Trim(tg))] := true
-            }
-        }
-        for p in snap {
-            if ((p.pid = own || IsProtectedProcess(StrLower(p.exe)) || gameExes.Has(StrLower(p.exe)) || (p.path != "" && StrLower(p.path) = selfPath)) && killPids.Has(p.pid)) {
-                killPids.Delete(p.pid)
-            }
-        }
         for pid, _ in killPids {
             if ProcessExist(pid) {
                 try ProcessClose(pid)

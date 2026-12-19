@@ -106,7 +106,7 @@ GetMonitorOwnerWindows(fgSnap, monCount) {
             if (!seen.Has(hwnd) && DllCall("IsWindowVisible", "Ptr", hwnd, "Int") && !DllCall("IsIconic", "Ptr", hwnd, "Int")) {
                 cloaked := 0
                 DllCall("dwmapi\DwmGetWindowAttribute", "Ptr", hwnd, "UInt", 14, "UInt*", &cloaked, "UInt", 4)
-                exStyle := DllCall("GetWindowLongPtr", "Ptr", hwnd, "Int", -20, "Ptr")
+                exStyle := DllCall("GetWindowLongW", "Ptr", hwnd, "Int", -20, "UInt")
                 exe := ""
                 try exe := WinGetProcessName("ahk_id " hwnd)
                 isDiscord := (StrLower(exe) = "discord.exe" || StrLower(exe) = "discordptb.exe" || StrLower(exe) = "discordcanary.exe")
@@ -844,6 +844,8 @@ HasActiveAudioSession(targetPid, targetExe, maxAgeMs := 800) {
                 }
             }
         }
+    } catch {
+        enumerator := 0
     }
     if (audioCache.Count >= 128 && !audioCache.Has(cacheKey)) {
         audioCache.Clear()
@@ -875,7 +877,7 @@ HasActiveAudioSessionOnDevice(device, targetPid, targetExeLow) {
             session2 := ComObjQuery(session, "{BFB7FF88-7239-4FC9-8FA2-07C950BE9C6D}")
             pid := 0
             ComCall(14, session2, "UInt*", &pid)
-            if (pid != targetPid) {
+            if (pid = 0 || pid != targetPid) {
                 exe := ""
                 if (pid > 0) {
                     try exe := StrLower(ProcessGetName(pid))
@@ -903,21 +905,25 @@ IsWindowFullscreenOnMonitor(hwnd, monIndex) {
     if !hwnd || !WinExist("ahk_id " hwnd)
         return false
 
-    if (WinGetMinMax(hwnd) = -1)
+    try {
+        if (WinGetMinMax(hwnd) = -1)
+            return false
+
+        MonitorGet(monIndex, &mLeft, &mTop, &mRight, &mBottom)
+        monW := mRight - mLeft
+        monH := mBottom - mTop
+
+        WinGetPos(&wX, &wY, &wW, &wH, hwnd)
+
+        cX := wX + (wW // 2)
+        cY := wY + (wH // 2)
+        if (cX < mLeft || cX >= mRight || cY < mTop || cY >= mBottom)
+            return false
+
+        return (Abs(wW - monW) <= 2 && Abs(wH - monH) <= 2)
+    } catch {
         return false
-
-    MonitorGet(monIndex, &mLeft, &mTop, &mRight, &mBottom)
-    monW := mRight - mLeft
-    monH := mBottom - mTop
-
-    WinGetPos(&wX, &wY, &wW, &wH, hwnd)
-
-    cX := wX + (wW // 2)
-    cY := wY + (wH // 2)
-    if (cX < mLeft || cX >= mRight || cY < mTop || cY >= mBottom)
-        return false
-
-    return (Abs(wW - monW) <= 2 && Abs(wH - monH) <= 2)
+    }
 }
 
 IsWindowMaximizedOnMonitor(hwnd, monIdx) {
@@ -1099,8 +1105,13 @@ IsWindowCoveredOnMonitor(targetHwnd, monIdx) {
         if (hCur != A_ScriptHwnd && DllCall("IsWindowVisible", "Ptr", hCur, "Int")) {
             cloaked := 0
             DllCall("dwmapi\DwmGetWindowAttribute", "Ptr", hCur, "UInt", 14, "Int*", &cloaked, "UInt", 4)
-            if (cloaked = 0 && WinGetMinMax("ahk_id " hCur) != -1) {
-                exStyle := DllCall("GetWindowLongPtr", "Ptr", hCur, "Int", -20, "Ptr")
+            minMax := 0
+            try minMax := WinGetMinMax("ahk_id " hCur)
+            catch {
+                minMax := -1
+            }
+            if (cloaked = 0 && minMax != -1) {
+                exStyle := DllCall("GetWindowLongW", "Ptr", hCur, "Int", -20, "UInt")
                 if !(exStyle & 0x20) && !(exStyle & 0x80) {
                     cCls := ""
                     try cCls := WinGetClass("ahk_id " hCur)

@@ -356,6 +356,14 @@ class TaskbarDimming {
         this.Percent := Max(0, Min(100, Integer(ui.sld.Value)))
         this.HoverDelayMs := Max(0, Min(this.MAX_HOVER_DELAY_MS, Integer(ui.sldDly.Value)))
         this.FadeInMs := Max(0, Min(this.MAX_FADE_IN_MS, Integer(ui.sldFade.Value)))
+        now := A_TickCount
+        for _, st in this.States {
+            if this.NoHoverUndim {
+                st.clearUntil := 0
+            } else if (st.clearUntil > now + this.HoverDelayMs) {
+                st.clearUntil := now + this.HoverDelayMs
+            }
+        }
         newStyle := (ui.sty.Value = 2) ? "darken" : "transparent"
         if (newStyle != this.Style) {
             this.Style := newStyle
@@ -471,7 +479,10 @@ class TaskbarDimming {
             shellFocus := false
             if IsObject(fgRect) {
                 fl := NumGet(fgRect, 0, "Int"), ft := NumGet(fgRect, 4, "Int"), fr := NumGet(fgRect, 8, "Int"), fb := NumGet(fgRect, 12, "Int")
-                shellFocus := (fr > fl && fb > ft && fl < tr + 16 && fr > tl - 16 && ft < tb + 16 && fb > tt - 16)
+                dpi := 0
+                try dpi := DllCall("user32\GetDpiForWindow", "Ptr", hwnd, "UInt")
+                gap := Round(20 * (dpi ? dpi : A_ScreenDPI) / 96)
+                shellFocus := (fr > fl && fb > ft && fl < tr + gap && fr > tl - gap && ft < tb + gap && fb > tt - gap)
             }
             ; With Windows auto-hide on, the bar's window rectangle can stay full-size while it is slid away.
             ; Only count it as shown while the mouse / a flyout is on it, plus a moment for the slide-out.
@@ -485,7 +496,7 @@ class TaskbarDimming {
             if (activeHover) {
                 st.clearUntil := now + this.HoverDelayMs
             }
-            clear := activeHover || (now < st.clearUntil)
+            clear := !this.NoHoverUndim && (activeHover || (now < st.clearUntil))
             fullscreen := this.IsFullscreenOnMonitor(fg, fgCls, st)
 
             ; --- target dim amount and fade (st.cur = opacity currently taken away, 0 .. full) ---
@@ -507,7 +518,7 @@ class TaskbarDimming {
             }
 
             if (this.Style = "darken") {
-                this.ApplyDarken(hwnd, st, il, it, iw, ih, slidAway)
+                this.ApplyDarken(hwnd, st, il, it, iw, ih, slidAway, fullscreen)
                 continue
             }
 
@@ -605,12 +616,14 @@ class TaskbarDimming {
 
     ; True when Windows' "Automatically hide the taskbar" is on (ABM_GETSTATE).
     static QueryAutoHide() {
+        hwndTray := DllCall("FindWindow", "Str", "Shell_TrayWnd", "Ptr", 0, "Ptr")
+        ; Explorer is restarting or hung: return cached state instead of stalling the engine on SHAppBarMessage
+        if (!hwndTray || DllCall("IsHungAppWindow", "Ptr", hwndTray, "Int")) {
+            return this.AutoHideOn
+        }
         abd := Buffer(A_PtrSize = 8 ? 48 : 36, 0)
         NumPut("UInt", abd.Size, abd, 0)
-        hwndTray := DllCall("FindWindow", "Str", "Shell_TrayWnd", "Ptr", 0, "Ptr")
-        if hwndTray {
-            NumPut("Ptr", hwndTray, abd, A_PtrSize)
-        }
+        NumPut("Ptr", hwndTray, abd, A_PtrSize)
         return (DllCall("shell32\SHAppBarMessage", "UInt", 0x4, "Ptr", abd.Ptr, "UInt") & 0x1) != 0
     }
 
@@ -701,13 +714,13 @@ class TaskbarDimming {
     ; z-order (checked every tick, so it is put back if Windows raises the taskbar). Flyouts such as Start stay above it.
     ; Keep the overlay window in place when Start or a taskbar flyout takes
     ; focus. Fading to zero avoids hiding and reordering it as the shell animates.
-    static ApplyDarken(hwnd, st, il, it, iw, ih, slidAway) {
+    static ApplyDarken(hwnd, st, il, it, iw, ih, slidAway, fullscreen := false) {
         if (st.applied != -1) {
             this.RestoreTaskbar(hwnd)
             st.applied := -1
         }
         if !st.ov {
-            if (slidAway || st.cur <= 0) {
+            if (slidAway || fullscreen || st.cur <= 0) {
                 return
             }
             ; WS_EX_NOACTIVATE | WS_EX_LAYERED | WS_EX_TRANSPARENT
@@ -737,7 +750,7 @@ class TaskbarDimming {
         if (alpha != target) {
             this.moveTick := now                ; keep the fast poll running so the fade stays smooth
         }
-        if !slidAway {
+        if (!slidAway && !(fullscreen && alpha <= 0)) {
             rectKey := il "," it "," iw "," ih
             flags := 0x54   ; SWP_NOZORDER | SWP_NOACTIVATE | SWP_SHOWWINDOW
             after := 0
@@ -768,6 +781,9 @@ class TaskbarDimming {
         }
         if (alpha != st.ovAlpha) {
             this.SetOverlayOpacity(st, alpha)
+        }
+        if (fullscreen && alpha <= 0 && st.ovShown) {
+            this.HideOverlay(st)
         }
     }
 

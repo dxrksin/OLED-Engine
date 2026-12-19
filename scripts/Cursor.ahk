@@ -76,15 +76,21 @@ HideTooltipWindows() {
 UpdateCursorVisibility() {
     global isManualBlackoutOn, isManualPrimaryDimOn, isAutoPrimaryDimmed, isTestingPrimaryDim, isCursorIdleHidden, areCursorsHidden, lastDisplayChangeTick
     global isManualExtraDimOn, isAutoExtraDimmed, manualExtraMonSet, extraMonDimmedSet, eyedropperCursorActive, isPeekActive
-    static busy := false
+    static busy := false, pending := false
     static rcL := 0, rcT := 0, rcR := 0, rcB := 0, priIdx := 1, rcTick := 0, rcStamp := -1
     static arrowApplied := false, arrowMarkH := 0, tipTick := 0
-    if (busy || eyedropperCursorActive) {
-        return    ; [hide-fix-4] another timer interrupted a half-finished hide / restore: let the first call finish
+    if eyedropperCursorActive {
+        return
+    }
+    if busy {
+        pending := true    ; [hide-fix-4] re-run once the active hide / restore finishes so interrupting restores are never dropped
+        return
     }
     busy := true
     try {
-        peekOn := IsSet(isPeekActive) && isPeekActive
+        Loop {
+            pending := false
+            peekOn := IsSet(isPeekActive) && isPeekActive
         shouldHide := isCursorIdleHidden && !peekOn
         arrowOnly := false
         primaryDimActive := isManualBlackoutOn || isManualPrimaryDimOn || isAutoPrimaryDimmed || isTestingPrimaryDim
@@ -181,6 +187,10 @@ UpdateCursorVisibility() {
                 }
             }
         }
+            if (!pending || eyedropperCursorActive) {
+                break
+            }
+        }
     } finally {
         busy := false
     }
@@ -195,10 +205,8 @@ BlankCursorIds() {
 ; Separate hidden process that, when this app exits for ANY reason (crash, Task Manager kill), restores the cursors and the desktop icons
 StartCursorWatchdog() {
     global CursorWatchdogPid
-    static started := false
-    if started && CursorWatchdogPid && ProcessExist(CursorWatchdogPid)
+    if (IsSet(CursorWatchdogPid) && CursorWatchdogPid && ProcessExist(CursorWatchdogPid))
         return
-    started := true
     myPid := DllCall("GetCurrentProcessId")
     if A_IsCompiled {
         cmd := '"' A_ScriptFullPath '" --cursor-watchdog ' myPid
@@ -311,16 +319,17 @@ CursorHideGuardCore() {
     }
     global areCursorsHidden, blankCursorHandles, eyedropperCursorActive, cursorGuardReapplyCount
     global isCursorIdleHidden, isManualBlackoutOn, isManualPrimaryDimOn, isAutoPrimaryDimmed, isTestingPrimaryDim
-    global isManualExtraDimOn, isAutoExtraDimmed, manualExtraMonSet
+    global isManualExtraDimOn, isAutoExtraDimmed, manualExtraMonSet, isPeekActive
     static recent := []
     if !areCursorsHidden {
         SetTimer(CursorHideGuard, 0)
         recent := []
         return
     }
-    ; Failsafe: cursors are blank but nothing wants them hidden -> give them back
-    if (!isCursorIdleHidden && !isManualBlackoutOn && !isManualPrimaryDimOn && !isAutoPrimaryDimmed && !isTestingPrimaryDim
-        && !isManualExtraDimOn && !isAutoExtraDimmed && manualExtraMonSet.Count = 0) {
+    ; Failsafe: cursors are blank but nothing wants them hidden (or Peek is held) -> give them back
+    if ((IsSet(isPeekActive) && isPeekActive)
+        || (!isCursorIdleHidden && !isManualBlackoutOn && !isManualPrimaryDimOn && !isAutoPrimaryDimmed && !isTestingPrimaryDim
+            && !isManualExtraDimOn && !isAutoExtraDimmed && manualExtraMonSet.Count = 0)) {
         RestoreSystemCursors()
         return
     }

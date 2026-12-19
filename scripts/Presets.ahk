@@ -233,6 +233,8 @@ GetPresetForegroundExe() {
         } else {
             presetFgExe := ""    ; no window has focus (lock screen, desktop switch): do not keep matching the last app
         }
+    } catch {
+        presetFgExe := ""
     }
     return presetFgExe
 }
@@ -487,7 +489,7 @@ LoadPresetsFromIni() {
             Browser_Dim_FallbackH := Max(20, PresetInt(extras["BrowserDimFallbackH"], 400))
         }
         if extras.Has("BrowserDimFadeMs") {
-            Browser_Dim_Fade_Ms := Max(0, Min(2000, PresetInt(extras["BrowserDimFadeMs"], 350)))
+            Browser_Dim_Fade_Ms := IsInteger(Trim(extras["BrowserDimFadeMs"])) ? PresetInt(extras["BrowserDimFadeMs"], 2000) : 350
         }
         for i, p in list {
             if (Presets.Length >= PresetMax()) {

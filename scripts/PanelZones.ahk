@@ -411,8 +411,8 @@ class PanelZones {
     }
 
     static _OnForeground(*) {
-        try {
-            for key, e in PanelZones._Ov {
+        for key, e in PanelZones._Ov {
+            try {
                 if (e.shown && e.alpha > 0) {
                     PanelZones._KeepAbove(e)
                 }
@@ -742,6 +742,9 @@ class PanelZones {
                 try {
                     z := e.z
                     if !run.apps.Has(z.exe) {
+                        e.gone := true
+                        e.alpha := 0
+                        PanelZones._Place(e)
                         continue
                     }
                     app := run.apps[z.exe]
@@ -924,8 +927,10 @@ class PanelZones {
     static _RefreshMonitors() {
         rects := []
         Loop MonitorGetCount() {
-            MonitorGet(A_Index, &l, &t, &r, &b)
-            rects.Push([l, t, r, b])
+            try {
+                MonitorGet(A_Index, &l, &t, &r, &b)
+                rects.Push([l, t, r, b])
+            }
         }
         PanelZones._MonRects := rects
     }
@@ -994,6 +999,12 @@ class PanelZones {
         ; from 0 (the zone "flashed in and out"). A window that is really gone or hidden is already faded out by _Tick (_WinRect = 0).
         dead := []
         for key, e in PanelZones._Ov {
+            ovAlive := false
+            try ovAlive := (e.ov.Hwnd && DllCall("IsWindow", "Ptr", e.ov.Hwnd, "Int"))
+            if (!DllCall("IsWindow", "Ptr", e.hwnd, "Int") || !ovAlive) {
+                dead.Push(key)
+                continue
+            }
             if !seen.Has(key) {
                 e.miss += 1
                 if (e.miss >= 2) {
@@ -1270,7 +1281,14 @@ class PanelZones {
     }
 
     static _Place(e) {
-        ovHwnd := e.ov.Hwnd
+        ovHwnd := 0
+        try ovHwnd := e.ov.Hwnd
+        if (!ovHwnd || !DllCall("IsWindow", "Ptr", ovHwnd, "Int")) {
+            e.shown := false
+            e.dirty := false
+            e.alpha := 0
+            return
+        }
         if (e.alpha <= 0) {
             if e.shown {
                 DllCall("ShowWindow", "Ptr", ovHwnd, "Int", 0)
@@ -1467,7 +1485,11 @@ class PanelZones {
 
     ; Keeps an overlay directly above its app window (it is not owned any more). Only reorders when the app was raised above it.
     static _KeepAbove(e) {
-        ov := e.ov.Hwnd
+        ov := 0
+        try ov := e.ov.Hwnd
+        if (!ov || !DllCall("IsWindow", "Ptr", ov, "Int") || !DllCall("IsWindow", "Ptr", e.hwnd, "Int")) {
+            return
+        }
         h := e.hwnd
         above := false
         Loop 300 {
@@ -1494,7 +1516,9 @@ class PanelZones {
     ; The app window an overlay belongs to (0 when the handle is not one of our overlays)
     static _OvApp(h) {
         for key, e in PanelZones._Ov {
-            if (e.ov.Hwnd = h) {
+            ovHwnd := 0
+            try ovHwnd := e.ov.Hwnd
+            if (ovHwnd && ovHwnd = h) {
                 return e.hwnd
             }
         }
@@ -1705,16 +1729,16 @@ class PanelZones {
         tb.AddText("xm y+10 w62 +0x100", "Edge offsets")
         tb.AddText("x+4 w28 +0x100", "Left")
         edL := tb.AddEdit("x+2 w46 Number Limit5")
-        tb.AddUpDown("Range0-5000")
+        tb.AddUpDown("+0x80 Range0-5000")
         tb.AddText("x+6 w26 +0x100", "Top")
         edT := tb.AddEdit("x+2 w46 Number Limit5")
-        tb.AddUpDown("Range0-5000")
+        tb.AddUpDown("+0x80 Range0-5000")
         tb.AddText("x+6 w34 +0x100", "Right")
         edR := tb.AddEdit("x+2 w46 Number Limit5")
-        tb.AddUpDown("Range0-5000")
+        tb.AddUpDown("+0x80 Range0-5000")
         tb.AddText("x+6 w44 +0x100", "Bottom")
         edB := tb.AddEdit("x+2 w46 Number Limit5")
-        tb.AddUpDown("Range0-5000")
+        tb.AddUpDown("+0x80 Range0-5000")
         chkInv := tb.AddCheckbox("xm y+8 w520", "Invert: dim the whole window except this zone")
         cnt := tb.AddText("xm y+10 w150 +0x100", "Zones added: 0")
         btnAdd    := tb.AddButton("x+6 w92 Default", "Add Zone")
@@ -1800,11 +1824,24 @@ class PanelZones {
         Hotkey("Escape", cancelFn, "On")
 
         try {
-            ; place the toolbar above the window if there is room, otherwise inside its top edge
+            ; place the toolbar above the window if there is room, otherwise inside its top edge (all physical px)
             tb.Show("NA")
-            tb.GetPos(, , &tbW, &tbH)
+            tbRc := Buffer(16, 0)
+            if DllCall("GetWindowRect", "Ptr", tb.Hwnd, "Ptr", tbRc) {
+                tbW := NumGet(tbRc, 8, "Int") - NumGet(tbRc, 0, "Int")
+                tbH := NumGet(tbRc, 12, "Int") - NumGet(tbRc, 4, "Int")
+            } else {
+                tb.GetPos(, , &tbW, &tbH)
+            }
+            monTop := 0
+            mi := Buffer(40, 0)
+            NumPut("UInt", 40, mi, 0)
+            hMon := DllCall("MonitorFromWindow", "Ptr", hwnd, "UInt", 2, "Ptr")
+            if (hMon && DllCall("GetMonitorInfoW", "Ptr", hMon, "Ptr", mi)) {
+                monTop := NumGet(mi, 24, "Int")
+            }
             tx := rc.l + Max(0, (w - tbW) // 2)
-            ty := (rc.t - tbH - 8 >= 0) ? rc.t - tbH - 8 : rc.t + 8
+            ty := (rc.t - tbH - 8 >= monTop) ? rc.t - tbH - 8 : rc.t + 8
             WinMove(tx, ty, , , "ahk_id " tb.Hwnd)
 
             prevL := false
@@ -2708,8 +2745,18 @@ class PanelZones {
     static _FitCols(lv) {
         rc := Buffer(16, 0)
         DllCall("GetClientRect", "Ptr", lv.Hwnd, "Ptr", rc)
-        usable := NumGet(rc, 8, "Int") - DllCall("GetSystemMetrics", "Int", 2, "Int") - 2
-        usable := Floor(usable * 96.0 / A_ScreenDPI)    ; ModifyCol widths are unscaled GUI units, the client rect is in screen pixels
+        dpi := 0
+        try dpi := DllCall("user32\GetDpiForWindow", "Ptr", lv.Hwnd, "UInt")
+        if !dpi {
+            dpi := A_ScreenDPI
+        }
+        sbW := 0
+        try sbW := DllCall("user32\GetSystemMetricsForDpi", "Int", 2, "UInt", dpi, "Int")
+        if !sbW {
+            sbW := DllCall("GetSystemMetrics", "Int", 2, "Int")
+        }
+        usable := NumGet(rc, 8, "Int") - sbW - 2
+        usable := Floor(usable * 96.0 / A_ScreenDPI)    ; ModifyCol scales by A_ScreenDPI/96; client rect & sbW are physical px
         if (usable < 100) {
             usable := 100
         }

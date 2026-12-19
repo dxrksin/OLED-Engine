@@ -89,7 +89,7 @@ GetMonitorHdrInfo(monIdx) {
         hasSdrWhiteLevel := (DllCall("user32\DisplayConfigGetDeviceInfo", "Ptr", sdrWhiteBuf.Ptr, "Int") = 0)
             && (NumGet(sdrWhiteBuf, 20, "UInt") >= 1000)
 
-        supported := advSupported && !forceDisabled && (bpc >= 10) && hasSdrWhiteLevel    ; [fix] encoding = 3 (YCbCr 4:2:0) is not a sign of HDR
+        supported := advSupported && !forceDisabled && hasSdrWhiteLevel && (bpc >= 10 || !advEnabled || (flags & 0x4) = 0)    ; [fix] encoding = 3 (YCbCr 4:2:0) is not a sign of HDR; pre-24H2 SDR can report 8 bpc while HDR-capable
         enabled   := supported && advEnabled
         return { supported: supported, enabled: enabled }
     }
@@ -314,16 +314,24 @@ ToggleMonitorHdrFromSwitch(monIdx, swCtrl, statusCtrl) {
 }
 
 ToggleActiveHdrSdrSwitch(*) {
-    global SettingsGui
-    nowHdr := SetWindowsPrimaryHdrState(!QueryWindowsPrimaryHdrState())
-    SaveSettingsToScript()
-    SetupTrayMenu()
-    SyncLiveHdrIndicators()
-    if IsObject(SettingsGui) {
-        BackdropCheckMonitorNow(SettingsGui.Hwnd, true)
+    global SettingsGui, isTogglingHdr
+    if isTogglingHdr {
+        return QueryWindowsPrimaryHdrState()
     }
-    RefreshStatsGuiFields()
-    return nowHdr
+    isTogglingHdr := true
+    try {
+        nowHdr := SetWindowsPrimaryHdrState(!QueryWindowsPrimaryHdrState())
+        SaveSettingsToScript()
+        SetupTrayMenu()
+        SyncLiveHdrIndicators()
+        if IsObject(SettingsGui) {
+            BackdropCheckMonitorNow(SettingsGui.Hwnd, true)
+        }
+        RefreshStatsGuiFields()
+        return nowHdr
+    } finally {
+        isTogglingHdr := false
+    }
 }
 
 ToggleHdrSdrMode(*) {

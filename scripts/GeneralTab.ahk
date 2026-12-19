@@ -245,13 +245,27 @@ HitTestTrayListViewRow() {
     DllCall("ScreenToClient", "Ptr", trayListViewCtrl.Hwnd, "Ptr", pt.Ptr)
     px := NumGet(pt, 0, "Int")
     py := NumGet(pt, 4, "Int")
+    cliRc := Buffer(16, 0)
+    if DllCall("GetClientRect", "Ptr", trayListViewCtrl.Hwnd, "Ptr", cliRc.Ptr) {
+        cliW := NumGet(cliRc, 8, "Int")
+        if (cliW > 8) {
+            px := Max(4, Min(cliW - 4, px))
+        }
+    }
 
     hitBuf := Buffer(24, 0)
     NumPut("Int", px, hitBuf, 0)
     NumPut("Int", py, hitBuf, 4)
     row := DllCall("SendMessage", "Ptr", trayListViewCtrl.Hwnd, "UInt", 0x1012, "Ptr", 0, "Ptr", hitBuf.Ptr, "Int") + 1
     if (row < 1) {
-        ; The pointer is not on any row. Below the last row means "move to the end", anything else (above the first row) means "move to the top"
+        ; The pointer is not on any row (above/below a scrolled list or past the last item).
+        flags := NumGet(hitBuf, 8, "UInt")
+        if (flags & 0x0010) {    ; LVHT_BELOW
+            return trayDraftRef.Length
+        }
+        if (flags & 0x0008) {    ; LVHT_ABOVE
+            return 1
+        }
         rcLast := Buffer(16, 0)
         NumPut("Int", 0, rcLast, 0)    ; LVIR_BOUNDS
         if (DllCall("SendMessage", "Ptr", trayListViewCtrl.Hwnd, "UInt", 0x100E, "Ptr", trayDraftRef.Length - 1, "Ptr", rcLast.Ptr, "Int")

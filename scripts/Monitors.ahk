@@ -39,10 +39,24 @@ GetDisplayTopoSnapshot() {
 
     numPaths := 0
     numModes := 0
-    if (DllCall("user32\GetDisplayConfigBufferSizes", "UInt", 2, "UInt*", &numPaths, "UInt*", &numModes, "Int") = 0 && numPaths > 0) {
+    queryOk := false
+    pathsBuf := 0
+    Loop 3 {
+        if (DllCall("user32\GetDisplayConfigBufferSizes", "UInt", 2, "UInt*", &numPaths, "UInt*", &numModes, "Int") != 0 || numPaths <= 0) {
+            break
+        }
         pathsBuf := Buffer(numPaths * 72, 0)
         modesBuf := Buffer(numModes * 64, 0)
-        if (DllCall("user32\QueryDisplayConfig", "UInt", 2, "UInt*", &numPaths, "Ptr", pathsBuf.Ptr, "UInt*", &numModes, "Ptr", modesBuf.Ptr, "Ptr", 0, "Int") = 0) {
+        rc := DllCall("user32\QueryDisplayConfig", "UInt", 2, "UInt*", &numPaths, "Ptr", pathsBuf.Ptr, "UInt*", &numModes, "Ptr", modesBuf.Ptr, "Ptr", 0, "Int")
+        if (rc = 0) {
+            queryOk := true
+            break
+        }
+        if (rc != 122) {    ; ERROR_INSUFFICIENT_BUFFER: retry if display count grew mid-call
+            break
+        }
+    }
+    if queryOk {
             srcNameBuf := Buffer(84, 0)
             tgtNameBuf := Buffer(420, 0)
 
@@ -96,12 +110,14 @@ GetDisplayTopoSnapshot() {
                     }
                 }
             }
-        }
     }
 
-    cachedDisplayTopo := { friendly: friendlyByGdi, paths: pathByGdi }
-    lastDisplayTopoTick := A_TickCount
-    return cachedDisplayTopo
+    snap := { friendly: friendlyByGdi, paths: pathByGdi }
+    if (queryOk && pathByGdi.Count > 0) {
+        cachedDisplayTopo := snap
+        lastDisplayTopoTick := A_TickCount
+    }
+    return snap
 }
 
 GetFriendlyMonitorName(monIdx) {
@@ -201,9 +217,9 @@ PowerResumeFlag(set) {
 }
 HandleDisplayOrPowerChange() {
     global isManualBlackoutOn, isManualPrimaryDimOn, isAutoPrimaryDimmed, isAutoExtraDimmed, isManualExtraDimOn
-    global manualExtraMonSet, cachedHdrState, Active_HDR_Mode, lastHdrCheckTick, lastConnectedMonitorCount, SettingsGui, SettingsActiveTab
+    global manualExtraMonSet, cachedHdrState, Active_HDR_Mode, lastHdrCheckTick, lastConnectedMonitorCount, lastPrimaryMonitorIdx, SettingsGui, SettingsActiveTab
     global lastDisplayChangeTick
-    static lastSig := "", lastPrimaryIdx := 0
+    static lastSig := ""
 
     InvalidateDisplayTopoCache()
     newHdr := QueryWindowsPrimaryHdrState()
@@ -227,8 +243,8 @@ HandleDisplayOrPowerChange() {
     if resumed {
         ResetAllIdleTimers()    ; time spent asleep is not idle time (also covers a resume whose display message arrived late)
     }
-    primaryChanged := (lastPrimaryIdx > 0 && lastPrimaryIdx != newPriIdx)
-    lastPrimaryIdx := newPriIdx
+    primaryChanged := (IsSet(lastPrimaryMonitorIdx) && lastPrimaryMonitorIdx > 0 && lastPrimaryMonitorIdx != newPriIdx)
+    lastPrimaryMonitorIdx := newPriIdx
     if (primaryChanged || newMonCount < lastConnectedMonitorCount) {
         ; A monitor was unplugged or another one became the Windows primary: a held Peek would put back dims for the old layout
         CancelPeekState()
@@ -238,7 +254,7 @@ HandleDisplayOrPowerChange() {
     Active_HDR_Mode := newHdr
     lastHdrCheckTick := A_TickCount
     lastDisplayChangeTick := A_TickCount
-    DebugLogEvent("Display setup changed - " newMonCount " monitor(s) connected, Monitor 1 is in " (newHdr ? "HDR" : "SDR") " mode")
+    DebugLogEvent("Display setup changed - " newMonCount " monitor(s) connected, Monitor " newPriIdx " (primary) is in " (newHdr ? "HDR" : "SDR") " mode")
 
     if (isManualBlackoutOn || isManualPrimaryDimOn || isAutoPrimaryDimmed) {
         PositionPrimaryOverlay()
@@ -246,36 +262,45 @@ HandleDisplayOrPowerChange() {
             StartPrimaryOverlayFade(GetActivePrimaryDimAlpha())
         }
     }
-    ; Forget manual dims of monitors that are gone, and of the monitor that just became the Windows primary
+    ; Forget dims of monitors that are gone, and of the monitor that just became the Windows primary
     ; (the primary is handled by Monitor 1's own state, not by the extra-monitor set)
-    global extraMonDimmedSet
+    global extraMonDimmedSet, extraMonPreDimSet
+    pruned := false
     for monIdx in extraMonDimmedSet.Clone() {
-        if (monIdx > newMonCount || monIdx = MonitorGetPrimary()) {
+        if (monIdx > newMonCount || monIdx = newPriIdx) {
             extraMonDimmedSet.Delete(monIdx)
+            pruned := true
         }
     }
-    pruned := false
+    if (extraMonDimmedSet.Count = 0) {
+        isAutoExtraDimmed := false
+    }
+    for monIdx in extraMonPreDimSet.Clone() {
+        if (monIdx > newMonCount || monIdx = newPriIdx) {
+            extraMonPreDimSet.Delete(monIdx)
+            pruned := true
+        }
+    }
     for monIdx in manualExtraMonSet.Clone() {
-        if (monIdx > newMonCount || monIdx = MonitorGetPrimary()) {
+        if (monIdx > newMonCount || monIdx = newPriIdx) {
             manualExtraMonSet.Delete(monIdx)
             pruned := true
         }
     }
-    if (pruned && manualExtraMonSet.Count = 0 && !isAutoExtraDimmed && !isManualExtraDimOn) {
+    if (newMonCount <= 1) {
+        isAutoExtraDimmed  := false
+        isManualExtraDimOn := false
+        manualExtraMonSet  := Map()
+        extraMonDimmedSet  := Map()
+        extraMonPreDimSet  := Map()
+        StartExtraFade(0)
+    } else if (isAutoExtraDimmed || isManualExtraDimOn || manualExtraMonSet.Count > 0 || extraMonPreDimSet.Count > 0) {
+        StartExtraFade(GetActiveExtraDimAlpha())
+    } else if pruned {
         StartExtraFade(0)
     }
-    if (isAutoExtraDimmed || isManualExtraDimOn || manualExtraMonSet.Count > 0) {
-        if (newMonCount <= 1) {
-            isAutoExtraDimmed  := false
-            isManualExtraDimOn := false
-            manualExtraMonSet  := Map()
-            StartExtraFade(0)
-        } else {
-            StartExtraFade(GetActiveExtraDimAlpha())
-        }
-    }
     RearmManualWakeAnchors()
-    RegisterAllMonitorHotkeys()
+    RegisterAllHotkeys()
     SetupTrayMenu()
     SyncLiveHdrIndicators()
 
@@ -547,6 +572,9 @@ BuildPrimaryMonitorTab(g, tabs, lay, priIdx, priHdrInfo, liveHdr) {
     }
 
     btnResetPri.OnEvent("Click", (*) => ( chkPriAuto.Value := 1,
+        ddlPriWake.Value := 3,
+        chkHdrSdr.Value := priHdrInfo.supported ? 1 : 0,
+        chkCompSdr.Value := 0,
         udSdrDesk.Value := 23,
         udSdrNorm.Value := 35,
         udSdrComp.Value := 45,
@@ -567,6 +595,7 @@ BuildPrimaryMonitorTab(g, tabs, lay, priIdx, priHdrInfo, liveHdr) {
         chkPriWakeAll.Value := 0,
         SyncWakeAllChecks(chkPriWakeAll),
         SetControlsEnabled(allMainCtrls, true),
+        ApplyProfileLayout(),
         swEntry := EnsureHdrSwitchEntry(swPriHdr, priIdx, priHdrInfo.supported, liveHdr, true),
         UpdateSdrHdrSwitchVisual(swPriHdr, priHdrInfo.supported, IsObject(swEntry) ? swEntry.enabled : liveHdr, true),
         SetControlsEnabled(autoOnlyMain, !!chkPriAuto.Value),
@@ -673,7 +702,9 @@ GetLiveStatusParts(monIdx, isPrimary) {
         ctx := "movie_playing"
     }
     sec := isPrimary ? GetPrimaryTimeoutSeconds(ctx) : GetEffectiveExtraMonTimeoutSec(monIdx, ctx)
-    streamAwake := (ctx = "live_stream" && Never_Dim_On_Share)    ; [live-stream-label]
+    streamMons := Map()
+    try streamMons := GetLiveStreamMonitors()
+    streamAwake := Never_Dim_On_Share && (ctx = "live_stream" || streamMons.Has(monIdx))    ; [live-stream-label]
 
     if !autoOn {
         delayTxt := "Never (auto dim off)"
@@ -714,6 +745,7 @@ GetLiveStatusParts(monIdx, isPrimary) {
     }
     nowTxt := (ctx = "live_stream" ? "Live stream" : LiveCap(FriendlyCtx(ctx))) appTxt
 
+    monManual := isPrimary ? (isManualBlackoutOn || isManualPrimaryDimOn) : (isManualExtraDimOn || manualExtraMonSet.Has(monIdx))
     if isAutomationPaused {
         state := "Dimming paused"
         if (pauseResumeAtTick > 0) {
@@ -722,7 +754,7 @@ GetLiveStatusParts(monIdx, isPrimary) {
     } else if IsExcludedProcessRunning() {
         blocker := PresetNeverDimActive() ? "Preset active" : (NeverDim.Why != "" ? LiveWhy(NeverDim.Why) : "App running")
         state := "Never dim: " blocker
-    } else if (streamAwake && !isManualBlackoutOn && !isManualPrimaryDimOn && !isManualExtraDimOn && !manualExtraMonSet.Has(monIdx)) {
+    } else if (streamAwake && !monManual) {
         state := "Never dim: live stream"
     } else if isPrimary {
         state := isManualBlackoutOn ? "Blackout (manual)" : (isManualPrimaryDimOn ? "Dimmed (manual)" : (isAutoPrimaryDimmed ? "Dimmed (idle)" : (primaryPreDimAlpha > 0 ? "Gentle dim" : "Active")))
@@ -731,7 +763,7 @@ GetLiveStatusParts(monIdx, isPrimary) {
     }
     ; Live countdown (only computed while Settings is open: this function is only called by the Live Status boxes)
     countdown := -1    ; seconds left, or -1 when there is no countdown; the box draws the number in its own control so it can turn red
-    if ((state = "Active" || state = "Gentle dim") && autoOn && alpha > 0 && ctx != "movie_playing" && sec > 0) {
+    if ((state = "Active" || state = "Gentle dim") && autoOn && alpha > 0 && ctx != "movie_playing" && !streamAwake && sec > 0) {
         lastTick := isPrimary ? lastPrimaryActiveTick : (extraMonLastActiveTick.Has(monIdx) ? extraMonLastActiveTick[monIdx] : lastExtraActiveTick)
         remaining := Max(0, Ceil(sec - (A_TickCount - lastTick) / 1000))
         countdown := remaining

@@ -96,7 +96,9 @@ FastWakePoll(resetBaseline := false) {
         return
     }
 
- if resetBaseline {
+    if resetBaseline {
+        primWasDim := false
+        rectTick := 0
         prevIdle := A_TimeIdlePhysical
         seenWheelTick := lastWheelTick
         prevL := GetKeyState("LButton", "P")
@@ -302,7 +304,8 @@ TriggerInstantWake(evX := -99999, evY := -99999, isInput := false, isKeyboard :=
         return
     }
 
-if onExtraNow {
+    blockedByGrace := false
+    if onExtraNow {
         ; [kb-wake] keyboard now wakes a dimmed secondary monitor too. Releasing the dim hotkey itself is covered by the manual-wake grace time.
         ; Ignore idle-drop triggers when cursor is stationary on secondary monitor unless a mouse button was actually clicked
         ; FastWakePoll already confirmed a rising-edge button press when isInput is true
@@ -313,6 +316,8 @@ if onExtraNow {
                 startTick := manualExtraMonStartTick.Has(activeExtraMon) ? manualExtraMonStartTick[activeExtraMon] : manualExtraStartTick
                 if (now - startTick > MANUAL_WAKE_GRACE_MS) {
                     WakeManualExtraMon(activeExtraMon, now)
+                } else {
+                    blockedByGrace := true
                 }
             } else if (isAutoExtraDimmed && extraMonDimmedSet.Has(activeExtraMon)) {
                 extraMonDimmedSet.Delete(activeExtraMon)
@@ -343,6 +348,8 @@ if onExtraNow {
                 LogPrimaryWake(isKeyboard ? "keyboard input" : (isInput ? "mouse click / scroll" : "mouse moved on Monitor 1"))
                 ResetPrimaryIdleTimers(now)
                 SetupTrayMenu()
+            } else {
+                blockedByGrace := true
             }
         } else if isAutoPrimaryDimmed {
             isAutoPrimaryDimmed := false
@@ -357,7 +364,7 @@ if onExtraNow {
     }
 
     ; [wake-all] a mouse wake on any monitor wakes every dimmed monitor when the toggle is on
-    if !isKeyboard {
+    if (!isKeyboard && !blockedByGrace) {
         WakeAllMonitorsNow(now)
     }
     SyncWakeHooks()
@@ -370,8 +377,8 @@ WakeAllMonitorsNow(now := 0) {
     if isPeekActive {    ; [peek] no wake while the Peek key is held
         return
     }
-    global isManualBlackoutOn, isManualPrimaryDimOn, isAutoPrimaryDimmed
-    global isManualExtraDimOn, isAutoExtraDimmed, manualExtraMonSet, extraMonDimmedSet
+    global isManualBlackoutOn, isManualPrimaryDimOn, isAutoPrimaryDimmed, primaryPreDimAlpha
+    global isManualExtraDimOn, isAutoExtraDimmed, manualExtraMonSet, extraMonDimmedSet, extraMonPreDimSet
     global manualPrimaryStartTick, manualExtraStartTick, manualExtraMonStartTick, manualExtraMonAnchorPt
     global extraMonLastActiveTick, lastExtraActiveTick, MANUAL_WAKE_GRACE_MS
     static busy := false
@@ -391,23 +398,43 @@ WakeAllMonitorsNow(now := 0) {
                 }
                 isManualPrimaryDimOn := false
                 isAutoPrimaryDimmed  := false
+                primaryPreDimAlpha   := 0
                 StartPrimaryOverlayFade(0)
                 ResetPrimaryIdleTimers(now)
                 woke := true
             }
         } else if isAutoPrimaryDimmed {
             isAutoPrimaryDimmed := false
+            primaryPreDimAlpha  := 0
             StartPrimaryOverlayFade(0)
             ResetPrimaryIdleTimers(now)
             woke := true
+        } else if (primaryPreDimAlpha > 0) {
+            ClearPrimaryPreDim()
         }
         manualExtra := (isManualExtraDimOn || manualExtraMonSet.Count > 0)
-        if (manualExtra || isAutoExtraDimmed) {
-            if (!manualExtra || (now - manualExtraStartTick > MANUAL_WAKE_GRACE_MS)) {
+        if (manualExtra || isAutoExtraDimmed || extraMonPreDimSet.Count > 0) {
+            extraGraceOk := true
+            if manualExtra {
+                if (isManualExtraDimOn && (now - manualExtraStartTick <= MANUAL_WAKE_GRACE_MS)) {
+                    extraGraceOk := false
+                } else {
+                    for mIdx, _ in manualExtraMonSet {
+                        t0 := manualExtraMonStartTick.Has(mIdx) ? manualExtraMonStartTick[mIdx] : manualExtraStartTick
+                        if (now - t0 <= MANUAL_WAKE_GRACE_MS) {
+                            extraGraceOk := false
+                            break
+                        }
+                    }
+                }
+            }
+            if extraGraceOk {
+                hadFullDim := (manualExtra || isAutoExtraDimmed)
                 isManualExtraDimOn := false
                 isAutoExtraDimmed  := false
                 manualExtraMonSet  := Map()
                 extraMonDimmedSet  := Map()
+                extraMonPreDimSet  := Map()
                 manualExtraMonStartTick.Clear()
                 manualExtraMonAnchorPt.Clear()
                 Loop GetDetectedMonitorCount() {
@@ -416,7 +443,9 @@ WakeAllMonitorsNow(now := 0) {
                 lastExtraActiveTick := now
                 StartExtraFade(0)
                 ResetExtraIdleTimers(now)
-                woke := true
+                if hadFullDim {
+                    woke := true
+                }
             }
         }
         if woke {

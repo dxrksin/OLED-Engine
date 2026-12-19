@@ -271,8 +271,9 @@ GetTrayItemMenuLabel(id) {
         case "auto_dim":
             return "Auto Dim (manual dim only when off)"
         case "blackout":
-            hkDisp := FormatHotkeyForDisplay(Mon1_Hotkey)
-            priLbl := "Dim / Blackout Monitor " MonitorGetPrimary()
+            priIdx := MonitorGetPrimary()
+            hkDisp := FormatHotkeyForDisplay(GetMonitorHotkeyVar(priIdx))
+            priLbl := "Dim / Blackout Monitor " priIdx
             return (hkDisp != "") ? (priLbl " (" hkDisp ")") : priLbl
         case "sec_dim":
             extras := GetExtraMonitorIndices()
@@ -393,7 +394,7 @@ SetupTrayMenu() {
             case "edit":
                 tray.Add(label, (*) => EditScript())
             case "reload":
-                tray.Add(label, (*) => Reload())
+                tray.Add(label, (*) => SafeReload())
         }
     }
 

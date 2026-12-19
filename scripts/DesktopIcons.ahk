@@ -293,9 +293,9 @@ ApplyDesktopListViewAlpha(lvHwnd, alpha) {
         return    ; Explorer is busy: try again on the next tick instead of freezing with it
     }
     ; [no-layer-fix] Plain show / hide only. Switching the list into see-through (layered) mode flashed black.
-    exStyle := DllCall("GetWindowLongPtr", "Ptr", lvHwnd, "Int", -20, "Ptr")
+    exStyle := DllCall("GetWindowLongW", "Ptr", lvHwnd, "Int", -20, "UInt")
     if (exStyle & 0x80000) {    ; left over from an older build
-        DllCall("SetWindowLongPtr", "Ptr", lvHwnd, "Int", -20, "Ptr", exStyle & ~0x80000)
+        DllCall("SetWindowLongW", "Ptr", lvHwnd, "Int", -20, "UInt", exStyle & ~0x80000)
         DllCall("RedrawWindow", "Ptr", lvHwnd, "Ptr", 0, "Ptr", 0, "UInt", 0x0585)
     }
     show := alpha > 0

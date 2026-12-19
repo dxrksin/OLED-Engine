@@ -23,7 +23,7 @@ class NeverDim {
             exe := part
             mask := this.ALL
             p := InStr(part, ":", , -1)
-            if (p && RegExMatch(SubStr(part, p + 1), "i)^\s*[FMWBN]*\s*$")) {    ; a drive letter's colon is not a condition suffix
+            if (p && RegExMatch(SubStr(part, p + 1), "i)^\s*(?:[FMWBN]*|-)\s*$")) {    ; a drive letter's colon is not a condition suffix
                 exe := Trim(SubStr(part, 1, p - 1))
                 letters := StrUpper(Trim(SubStr(part, p + 1)))
                 if (letters != "") {
@@ -155,15 +155,20 @@ class NeverDim {
             return
         }
         own := DllCall("GetCurrentProcessId", "UInt")
-        ; PDH_FMT_COUNTERVALUE_ITEM_W = name pointer + { DWORD CStatus; (padding); double value }, so the layout depends on pointer size
-        itemSize := (A_PtrSize = 8) ? 24 : 16
-        valOff   := (A_PtrSize = 8) ? 16 : 8
+        ; PDH_FMT_COUNTERVALUE_ITEM_W = { LPWSTR szName; PDH_FMT_COUNTERVALUE FmtValue; }
+        ; PDH_FMT_COUNTERVALUE has 8-byte alignment (double/LONGLONG) on both x86 and x64,
+        ; so CStatus is at +8, doubleValue at +16, and sizeof = 24 on both 32-bit and 64-bit.
+        itemSize := 24
         Loop count {
             off := (A_Index - 1) * itemSize
-            if (NumGet(buf, off + A_PtrSize, "UInt") > 1 || NumGet(buf, off + valOff, "Double") <= 0) {    ; CStatus 0 / 1 = valid data
+            if (NumGet(buf, off + 8, "UInt") > 1 || NumGet(buf, off + 16, "Double") <= 0) {    ; CStatus 0 / 1 = valid data
                 continue
             }
-            name := StrGet(NumGet(buf, off, "Ptr"), "UTF-16")
+            namePtr := NumGet(buf, off, "Ptr")
+            if !namePtr {
+                continue
+            }
+            name := StrGet(namePtr, "UTF-16")
             if (!InStr(name, "engtype_VideoEncode") || !RegExMatch(name, "pid_(\d+)_", &m)) {
                 continue
             }

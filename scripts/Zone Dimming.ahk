@@ -244,7 +244,10 @@ class ZoneDimming {
 
         count := MonitorGetCount()
         Loop count {
-            MonitorGet(A_Index, &l, &t, &r, &b)
+            try MonitorGet(A_Index, &l, &t, &r, &b)
+            catch {
+                continue
+            }
             rc := Buffer(16, 0)
             NumPut("Int", l, rc, 0), NumPut("Int", t, rc, 4)
             NumPut("Int", r, rc, 8), NumPut("Int", b, rc, 12)
@@ -562,7 +565,7 @@ class ZoneDimming {
         lblSL := guiObj.AddText(Format("x{} y{} w46 +0x100", x + 14, row2Y + 3), "Left")
         ZoneDimming._Controls["LblSL"] := lblSL
         edSL := guiObj.AddEdit(Format("x{} y{} w60", x + 60, row2Y), "0")
-        udSL := guiObj.AddUpDown("Range-1000-1000", 0)
+        udSL := guiObj.AddUpDown("+0x80 Range-1000-1000", 0)
         ZoneDimming._Controls["UdSL"] := udSL
         ZoneDimming._Controls["EdSL"] := edSL
         edSL.OnEvent("Change", (*) => ZoneDimming._OnSideEdit())
@@ -570,7 +573,7 @@ class ZoneDimming {
                 lblSR := guiObj.AddText(Format("x{} y{} w46 +0x100", x + 134, row2Y + 3), "Right")
         ZoneDimming._Controls["LblSR"] := lblSR
         edSR := guiObj.AddEdit(Format("x{} y{} w60", x + 182, row2Y), "0")
-        udSR := guiObj.AddUpDown("Range-1000-1000", 0)
+        udSR := guiObj.AddUpDown("+0x80 Range-1000-1000", 0)
         ZoneDimming._Controls["UdSR"] := udSR
         ZoneDimming._Controls["EdSR"] := edSR
         edSR.OnEvent("Change", (*) => ZoneDimming._OnSideEdit())
@@ -706,8 +709,18 @@ static ApplyTheme() {
     static _FitCols(lv) {
         rc := Buffer(16, 0)
         DllCall("GetClientRect", "Ptr", lv.Hwnd, "Ptr", rc)
-        usable := NumGet(rc, 8, "Int") - DllCall("GetSystemMetrics", "Int", 2, "Int") - 2
-        usable := Floor(usable * 96.0 / A_ScreenDPI)    ; ModifyCol widths are unscaled GUI units, the client rect is in screen pixels
+        dpi := 0
+        try dpi := DllCall("user32\GetDpiForWindow", "Ptr", lv.Hwnd, "UInt")
+        if !dpi {
+            dpi := A_ScreenDPI
+        }
+        sbW := 0
+        try sbW := DllCall("user32\GetSystemMetricsForDpi", "Int", 2, "UInt", dpi, "Int")
+        if !sbW {
+            sbW := DllCall("GetSystemMetrics", "Int", 2, "Int")
+        }
+        usable := NumGet(rc, 8, "Int") - sbW - 2
+        usable := Floor(usable * 96.0 / A_ScreenDPI)    ; ModifyCol scales by A_ScreenDPI/96; client rect & sbW are physical px
         if (usable < 120) {
             usable := 120
         }

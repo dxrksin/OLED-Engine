@@ -9,20 +9,23 @@
 ;   RestoreWindowsTaskbarAutoHideOnExit
 ; ==============================================================================
 
-QueryWindowsTaskbarAutoHide() {
+; Returns 1 (auto-hide ON), 0 (OFF), or -1 if Explorer is restarting / not responding.
+QueryWindowsTaskbarAutoHideState() {
     static ABM_GETSTATE := 0x00000004, ABS_AUTOHIDE := 0x1
-    abd := Buffer(A_PtrSize = 8 ? 48 : 36, 0)
-    NumPut("UInt", abd.Size, abd, 0)
     hwndTray := DllCall("FindWindow", "Str", "Shell_TrayWnd", "Ptr", 0, "Ptr")
     ; Explorer is restarting or not responding: do not ask it (SHAppBarMessage would stall this script too)
-    if (hwndTray && DllCall("IsHungAppWindow", "Ptr", hwndTray, "Int")) {
-        return false
+    if (!hwndTray || DllCall("IsHungAppWindow", "Ptr", hwndTray, "Int")) {
+        return -1
     }
-    if hwndTray {
-        NumPut("Ptr", hwndTray, abd, A_PtrSize)
-    }
+    abd := Buffer(A_PtrSize = 8 ? 48 : 36, 0)
+    NumPut("UInt", abd.Size, abd, 0)
+    NumPut("Ptr", hwndTray, abd, A_PtrSize)
     state := DllCall("shell32\SHAppBarMessage", "UInt", ABM_GETSTATE, "Ptr", abd.Ptr, "UInt")
-    return (state & ABS_AUTOHIDE) != 0
+    return (state & ABS_AUTOHIDE) ? 1 : 0
+}
+
+QueryWindowsTaskbarAutoHide() {
+    return QueryWindowsTaskbarAutoHideState() = 1
 }
 
 SetWindowsTaskbarAutoHide(enable) {
@@ -50,7 +53,11 @@ SyncWindowsTaskbarAutoHide(enable, captureOriginal := false) {
     if (!target && originalTaskbarAutoHide = "") {
         return
     }
-    cur := QueryWindowsTaskbarAutoHide()
+    curState := QueryWindowsTaskbarAutoHideState()
+    if (curState < 0) {
+        return
+    }
+    cur := (curState = 1)
     if (target && originalTaskbarAutoHide = "") {
         originalTaskbarAutoHide := cur
     }
@@ -70,8 +77,8 @@ SyncWindowsTaskbarAutoHide(enable, captureOriginal := false) {
 RestoreWindowsTaskbarAutoHideOnExit() {
     global originalTaskbarAutoHide, taskbarChangedByScript
     if (taskbarChangedByScript && originalTaskbarAutoHide != "") {
-        cur := QueryWindowsTaskbarAutoHide()
-        if (cur != !!originalTaskbarAutoHide) {
+        curState := QueryWindowsTaskbarAutoHideState()
+        if (curState >= 0 && (curState = 1) != !!originalTaskbarAutoHide) {
             SetWindowsTaskbarAutoHide(!!originalTaskbarAutoHide)
         }
     }

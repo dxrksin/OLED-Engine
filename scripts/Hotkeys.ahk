@@ -259,7 +259,7 @@ RegisterUtilityHotkeys() {
     list := [
         { key: "CursorRestore", def: "<^<!c", fn: (*) => (SetCursorIdleHidden(false), RestoreSystemCursors()) },
         { key: "Diagnostics",   def: "<^<!h", fn: (*) => ShowHideDiagnostics() },
-        { key: "DevReload",     def: "<^<!r", fn: (*) => (DebugLogEvent("Dev reload hotkey triggered"), Reload()) },
+        { key: "DevReload",     def: "<^<!r", fn: (*) => (DebugLogEvent("Dev reload hotkey triggered"), SafeReload()) },
         { key: "OpenSettings",  def: "<^<!s", fn: (*) => OpenSettingsGui() }    ; [hide-tray] still works while the tray icon is hidden
     ]
     for item in list {
@@ -283,6 +283,15 @@ RegisterUtilityHotkeys() {
     }
     RegisterPeekHotkey()
     try ApplyHideTrayIcon()    ; [hide-tray] the icon only hides while the Open Settings hotkey is registered
+}
+
+; Unregisters both sets first, then registers Monitor hotkeys BEFORE Utility hotkeys so a colliding monitor key
+; can never overwrite or disable OpenSettings (which would lock out Settings when Hide_Tray_Icon is enabled).
+RegisterAllHotkeys() {
+    UnregisterAllMonitorHotkeys()
+    UnregisterAllUtilityHotkeys()
+    RegisterAllMonitorHotkeys()
+    RegisterUtilityHotkeys()
 }
 
 ; ------------------------------------------------------------------------------
@@ -433,10 +442,12 @@ CancelPeekState() {
 }
 
 PeekEnd() {
+    global isPeekActive
     prevCrit := Critical("On")
     try {
         PeekEndCore()
     } finally {
+        isPeekActive := false
         Critical(prevCrit)
     }
 }
@@ -489,16 +500,16 @@ PeekEndCore() {
     }
     peekSavedPrimary := 0
     peekSavedExtra   := 0
+    isPeekActive     := false
     UpdateCursorVisibility()
 
     ; Resync idle baselines before re-enabling idle/wake checks so releasing Peek never counts as wake input
     ClickLatch(&peekLatchL, &peekLatchR)    ; discard clicks made during Peek (the latch bit is system-wide and FastWakePoll only clears it when dimming starts)
     CheckIdleActivity(true)
     FastWakePoll(true)
-    isPeekActive := false
 }
 
-RegisterUtilityHotkeys()
+RegisterAllHotkeys()
 InitHideTrayIcon()    ; [hide-tray] start-up: hides the tray icon if the option is on
 
 ; Builds the Hotkeys tab into g / tabs and returns the controls the Apply and Reset code in OpenSettingsGui needs.
@@ -621,7 +632,7 @@ CommitUtilityHotkeys() {
     for key, ctrl in UtilityHkCtrls {
         try SetUtilityHotkeyVar(key, ctrl.Value)
     }
-    RegisterUtilityHotkeys()
+    RegisterAllHotkeys()
 }
 
 ApplyLiveHotkeySlot(kind, targetId, newHk) {
@@ -630,8 +641,7 @@ ApplyLiveHotkeySlot(kind, targetId, newHk) {
     } else if (kind = "util") {
         SetUtilityHotkeyVar(targetId, newHk)
     }
-    RegisterUtilityHotkeys()
-    RegisterAllMonitorHotkeys()
+    RegisterAllHotkeys()
 }
 
 MakeClearHotkeyCallback(hkCtrl, kind := "", targetId := "") {
@@ -647,7 +657,7 @@ ResetHotkeyControlsToDefault(hkControlsMap) {
         hkCtrl.Value := ""
         SetMonitorHotkeyVar(mIdx, "")
     }
-    RegisterAllMonitorHotkeys()
+    RegisterAllHotkeys()
 }
 
 HotkeyCaptureBoxes() {
@@ -693,8 +703,13 @@ CaptureNextHotkey(slot) {
         ih.KeyOpt("{LCtrl}{RCtrl}{LAlt}{RAlt}{LShift}{RShift}{LWin}{RWin}", "-E")
         ih.Start()
         ih.Wait()
-        if (ih.EndReason != "EndKey" || ih.EndKey = "") {
-            ctrl.Value := prevVal
+        ctrlAlive := false
+        try ctrlAlive := !!DllCall("IsWindow", "Ptr", ctrl.Hwnd, "Int")
+        if !ctrlAlive {
+            return
+        }
+        if (ih.EndReason != "EndKey" || ih.EndKey = "" || ih.EndKey = "Escape") {
+            try ctrl.Value := prevVal
             return
         }
         mods := ""
@@ -707,7 +722,7 @@ CaptureNextHotkey(slot) {
         if GetKeyState("LWin", "P") || GetKeyState("RWin", "P")
             mods .= "#"
         newHk := mods . ih.EndKey
-        ctrl.Value := newHk
+        try ctrl.Value := newHk
         if (slot.kind = "mon") {
             SetMonitorHotkeyVar(slot.id, newHk)
         } else if (slot.kind = "util") {
@@ -715,8 +730,7 @@ CaptureNextHotkey(slot) {
         }
         MarkSettingsDirty()
     } finally {
-        RegisterUtilityHotkeys()
-        RegisterAllMonitorHotkeys()
+        RegisterAllHotkeys()
         capturing := false
     }
 }

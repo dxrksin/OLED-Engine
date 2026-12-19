@@ -64,6 +64,64 @@ HasStartupArg() {
     return false
 }
 
+GetWaitPidArg() {
+    Loop A_Args.Length - 1 {
+        if (StrLower(Trim(A_Args[A_Index], ' "`t')) = "--wait-pid") {
+            val := Trim(A_Args[A_Index + 1], ' "`t')
+            return IsInteger(val) ? Integer(val) : 0
+        }
+    }
+    return 0
+}
+
+AcquireSingleInstanceMutex(waitForHandoff := false) {
+    global gSingleInstanceMutex
+    if (IsSet(gSingleInstanceMutex) && gSingleInstanceMutex) {
+        return true
+    }
+    attempts := waitForHandoff ? 30 : 1
+    Loop attempts {
+        h := DllCall("CreateMutexW", "Ptr", 0, "Int", 0, "Str", "Local\OLED_Engine_SingleInstance", "Ptr")
+        err := A_LastError
+        if (h && err != 183) {
+            gSingleInstanceMutex := h
+            return true
+        }
+        if h {
+            DllCall("CloseHandle", "Ptr", h)
+        }
+        if (A_Index < attempts) {
+            Sleep(50)
+        }
+    }
+    return false
+}
+
+ReleaseSingleInstanceMutex() {
+    global gSingleInstanceMutex
+    if (IsSet(gSingleInstanceMutex) && gSingleInstanceMutex) {
+        try DllCall("CloseHandle", "Ptr", gSingleInstanceMutex)
+        gSingleInstanceMutex := 0
+    }
+}
+
+; Clean restart that hands off the single-instance mutex and does not rely on FindWindow (which can hit --cursor-watchdog).
+SafeReload() {
+    try {
+        handoffArgs := " --wait-pid " ProcessExist()
+        ReleaseSingleInstanceMutex()
+        if A_IsCompiled {
+            Run('"' A_ScriptFullPath '"' handoffArgs)
+        } else {
+            Run('"' A_AhkPath '" "' A_ScriptFullPath '"' handoffArgs)
+        }
+        ExitApp()
+    } catch as err {
+        AcquireSingleInstanceMutex()
+        try DebugLogEvent("SafeReload failed: " err.Message, "ERROR")
+    }
+}
+
 SyncStartupRegistry(enable) {
     global StartupRegKey, StartupRegValueName
     ; A rollback / previous-version copy running from the backups folder loads default settings.
@@ -135,6 +193,7 @@ CleanupOnExit(exitReason, exitCode) {
         }
     }
     try DllCall("winmm\timeEndPeriod", "UInt", 1)
+    ReleaseSingleInstanceMutex()
 }
 
 ; ------------------------------------------------------------------------------
@@ -193,13 +252,16 @@ OnRunAdminToggle(ctrl, *) {
     SavePresetsToIni()
     try {
         startupFlag := HasStartupArg() ? " /startup" : ""
+        handoffArgs := " --wait-pid " ProcessExist() startupFlag
+        ReleaseSingleInstanceMutex()
         if A_IsCompiled {
-            Run('*RunAs "' A_ScriptFullPath '"' startupFlag)
+            Run('*RunAs "' A_ScriptFullPath '"' handoffArgs)
         } else {
-            Run('*RunAs "' A_AhkPath '" "' A_ScriptFullPath '"' startupFlag)
+            Run('*RunAs "' A_AhkPath '" "' A_ScriptFullPath '"' handoffArgs)
         }
         ExitApp()
     } catch {
+        AcquireSingleInstanceMutex()
         ; UAC prompt was declined: keep running as before (the setting stays saved for the next start)
     }
 }

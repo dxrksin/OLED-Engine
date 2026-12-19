@@ -435,6 +435,12 @@ LoadSettingsFromIni() {
     Start_With_Windows            := ReadIniBool("General", "StartWin", IsSet(Start_With_Windows) ? Start_With_Windows : false)
     Start_Minimized               := ReadIniBool("General", "StartMin", IsSet(Start_Minimized) ? Start_Minimized : false)
     Hide_Tray_Icon                := ReadIniBool("General", "HideTrayIcon", IsSet(Hide_Tray_Icon) ? Hide_Tray_Icon : false)
+    if FileExist(IniPath) {
+        ; Monitors 6-8 hotkeys live only in settings.ini (Part 1 only embeds Mon1-Mon5), so load them in .ahk mode too
+        Loop 3 {
+            SetMonitorHotkeyVar(A_Index + 5, IniRead(IniPath, "App", "Mon" (A_Index + 5) "Hotkey", ""))
+        }
+    }
     LoadAppSettingsFromIni()
 }
 
@@ -475,7 +481,7 @@ SaveSettingsToIni() {
     IniWrite((IsSet(OLED_Refresh_Reminder_Enabled) && OLED_Refresh_Reminder_Enabled) ? 1 : 0, IniPath, "General", "RefreshReminder")
     IniWrite((IsSet(Dim_Sound_Enabled) && Dim_Sound_Enabled) ? 1 : 0,                         IniPath, "General", "DimSound")
     IniWrite((IsSet(Wake_Sound_Enabled) && Wake_Sound_Enabled) ? 1 : 0,                       IniPath, "General", "WakeSound")
-    IniWrite(IsSet(Sound_Volume_Step) ? Sound_Volume_Step : 2,                                IniPath, "General", "SoundVol")
+    IniWrite(IsSet(Sound_Volume_Step) ? Max(0, Min(3, Sound_Volume_Step)) : 2,                IniPath, "General", "SoundVol")
     IniWrite((IsSet(Desktop_Hide_Enabled) && Desktop_Hide_Enabled) ? 1 : 0,                   IniPath, "General", "DeskHide")
     IniWrite((IsSet(Cursor_Hide_Enabled) && Cursor_Hide_Enabled) ? 1 : 0,                     IniPath, "General", "CursorHide")
     IniWrite(IsSet(Desktop_Idle_Sec) ? Desktop_Idle_Sec : 15,                                 IniPath, "General", "DeskIdle")
@@ -815,7 +821,7 @@ SetScriptVar(&code, varName, val, isString := false) {
         formatted := RegExReplace(String(val), "[\r\n;]")
     }
     ; group 2 = the old value (a whole quoted string, or unquoted text), group 3 = the trailing comment
-    pattern := 'm`a)^([ \t]*' varName '[ \t]*:=[ \t]*)("(?:``.|""|[^"``\r\n])*"|[^;\r\n]*?)([ \t]+;[^\r\n]*)?$'
+    pattern := 'm`a)^([ \t]*' varName '[ \t]*:=[ \t]*)("(?:``.|""|[^"``\r\n])*"|[^;\r\n]*?)([ \t]+;[^\r\n]*)?[ \t]*$'
     if !RegExMatch(code, pattern, &m) {
         return
     }

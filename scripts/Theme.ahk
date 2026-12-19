@@ -246,7 +246,8 @@ EyedropperStep(&active, &waitRelease, &lastHex, &pickedCb, tickFn) {
         lastHex := Format("{:06X}", RgbToBgr(bgr & 0x00FFFFFF))
     }
 
-    ; Keep tooltip pinned directly beside the cursor
+    ; Keep tooltip pinned directly beside the cursor (GetCursorPos returns screen coordinates)
+    CoordMode("ToolTip", "Screen")
     ToolTip("Eyedropper: #" (lastHex != "" ? lastHex : "------") "`nLeft-click to pick  •  Right-click / Esc to cancel", cx + 18, cy + 16)
 
     if waitRelease {
@@ -329,8 +330,14 @@ ShowAccentMenu(ctrl) {
     m.Add("Choose custom accent...", (*) => PickCustomAccentColor())
     m.Add("Pick accent with eyedropper", (*) => StartColorEyedropper((hex) => ApplyAccentChoice("custom", hex)))
     m.Check(UI_Accent_Mode = "custom" ? "Choose custom accent..." : "Use Windows accent color")
-    ctrl.GetPos(&cx, &cy, , &ch)
-    m.Show(cx, cy + ch)
+    rc := Buffer(16, 0)
+    if DllCall("GetWindowRect", "Ptr", ctrl.Hwnd, "Ptr", rc.Ptr) {
+        CoordMode("Menu", "Screen")
+        m.Show(NumGet(rc, 0, "Int"), NumGet(rc, 12, "Int"))
+    } else {
+        ctrl.GetPos(&cx, &cy, , &ch)
+        m.Show(cx, cy + ch)
+    }
 }
 
 RgbToBgr(rgb) {
@@ -1192,10 +1199,14 @@ SliderSwallowErase(hwnd) {
     if !cb {
         cb := CallbackCreate(SliderEraseSubclassProc, "Fast", 6)
     }
-    DllCall("comctl32\SetWindowSubclass", "Ptr", hwnd, "Ptr", cb, "UPtr", 0x534C44, "UPtr", 0)
+    DllCall("comctl32\SetWindowSubclass", "Ptr", hwnd, "Ptr", cb, "UPtr", 0x534C44, "UPtr", cb)
 }
 
 SliderEraseSubclassProc(hwnd, msg, wParam, lParam, idSubclass, refData) {
+    if (msg = 0x0082) {    ; WM_NCDESTROY: remove subclass before teardown
+        DllCall("comctl32\RemoveWindowSubclass", "Ptr", hwnd, "Ptr", refData, "UPtr", idSubclass)
+        return DllCall("comctl32\DefSubclassProc", "Ptr", hwnd, "UInt", msg, "UPtr", wParam, "Ptr", lParam, "Ptr")
+    }
     if (msg = 0x0014) {    ; WM_ERASEBKGND: claim it is already done
         return 1
     }

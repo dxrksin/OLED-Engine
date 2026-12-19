@@ -219,9 +219,11 @@ InstallUpdate(info) {
         if (UpdaterSha256(A_ScriptFullPath) != info["hash"]) {
             throw Error("The installed file did not match the download.")
         }
-        ; #SingleInstance Force makes the new copy replace this one.
-        Run('"' A_ScriptFullPath '"')
+        ; Hand off the single-instance mutex so the updated copy waits for this exit instead of colliding on ERROR_ALREADY_EXISTS.
+        ReleaseSingleInstanceMutex()
+        Run('"' A_ScriptFullPath '" --wait-pid ' ProcessExist())
     } catch as err {
+        AcquireSingleInstanceMutex()
         note := "Nothing was changed."
         if swapped {
             try {

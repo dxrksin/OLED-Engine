@@ -1,9 +1,10 @@
 ﻿#Requires AutoHotkey v2.0
 #SingleInstance Off
+#NoTrayIcon
 
 ; --- Cursor & desktop icon watchdog mode (runs when launched by StartCursorWatchdog) ---
 if (A_Args.Length >= 2 && A_Args[1] = "--cursor-watchdog") {
-    targetPid := Integer(A_Args[2])
+    targetPid := IsInteger(A_Args[2]) ? Integer(A_Args[2]) : 0
     if (targetPid > 0) {
         ProcessWaitClose(targetPid)
         DllCall("SystemParametersInfo", "UInt", 0x0057, "UInt", 0, "Ptr", 0, "UInt", 0) ; restore cursors
@@ -18,7 +19,7 @@ if (A_Args.Length >= 2 && A_Args[1] = "--cursor-watchdog") {
         if (dv) {
             lv := DllCall("FindWindowEx", "Ptr", dv, "Ptr", 0, "Str", "SysListView32", "Ptr", 0, "Ptr")
             if (lv) {
-                DllCall("SetLayeredWindowAttributes", "Ptr", lv, "UInt", 0, "UChar", 255, "UInt", 3)
+                DllCall("SetLayeredWindowAttributes", "Ptr", lv, "UInt", 0, "UChar", 255, "UInt", 2)
                 hideIcons := RegRead("HKCU\Software\Microsoft\Windows\CurrentVersion\Explorer\Advanced", "HideIcons", 0)
                 if (hideIcons != 1)
                     DllCall("ShowWindow", "Ptr", lv, "Int", 8) ; SW_SHOWNA
@@ -28,8 +29,13 @@ if (A_Args.Length >= 2 && A_Args[1] = "--cursor-watchdog") {
     ExitApp()
 }
 
-; --- Enforce single instance for normal launches ---
-if !DllCall("CreateMutexW", "Ptr", 0, "Int", 0, "Str", "Local\OLED_Engine_SingleInstance", "Ptr") || (A_LastError = 183) {
+; --- Enforce single instance for normal launches (with clean handoff for updates, elevation & reload) ---
+gSingleInstanceMutex := 0
+waitHandoffPid := GetWaitPidArg()
+if (waitHandoffPid > 0) {
+    try ProcessWaitClose(waitHandoffPid, 5)
+}
+if !AcquireSingleInstanceMutex(waitHandoffPid > 0) {
     ExitApp()
 }
 ; Load DLLs from System32 only, so a planted DLL next to the app is never picked up. Must stay first.
@@ -39,10 +45,10 @@ DllCall("kernel32\SetDefaultDllDirectories", "UInt", 0x00000800)
 A_MaxHotkeysPerInterval := 100000
 A_HotkeyInterval := 1000
 ; Enable Per-Monitor v2 DPI awareness before any GUI or tray icon is created
-try {
-    if !DllCall("SetProcessDpiAwarenessContext", "Ptr", -4, "Int") {
-        DllCall("SetProcessDPIAware")
-    }
+dpiAwareOk := false
+try dpiAwareOk := !!DllCall("SetProcessDpiAwarenessContext", "Ptr", -4, "Int")
+if !dpiAwareOk {
+    try DllCall("SetProcessDPIAware")
 }
 ;@Ahk2Exe-SetMainIcon assets\OLED Engine.ico
 Persistent
@@ -344,7 +350,7 @@ Mon5_Hotkey                   := ""        ; [AHK Hotkey] Toggle Dim / Blackout 
 Util_CursorRestore_Hotkey     := ""        ; [AHK Hotkey] Custom Restore Cursor shortcut (blank = Left Ctrl+Left Alt+C)
 Util_Diagnostics_Hotkey       := ""        ; [AHK Hotkey] Custom Diagnostic Report shortcut (blank = Left Ctrl+Left Alt+H)
 Util_DevReload_Hotkey         := ""        ; [AHK Hotkey] Custom Reload Script shortcut (blank = Left Ctrl+Left Alt+R)
-Util_Peek_Hotkey              := "F10"        ; [AHK Hotkey] Peek: HOLD to undim every screen, release to dim again at once (blank = off)
+Util_Peek_Hotkey              := ""        ; [AHK Hotkey] Peek: HOLD to undim every screen, release to dim again at once (blank = off)
 Util_ToggleAll_Hotkey         := ""        ; [AHK Hotkey] Toggle Dim / Blackout on ALL monitors with one key (blank = off)
 Util_OpenSettings_Hotkey      := ""        ; [AHK Hotkey] Custom Open Settings shortcut (blank = Left Ctrl+Left Alt+S). Works while the tray icon is hidden
 UtilityHkCtrls                := Map()
@@ -617,6 +623,7 @@ lastCompCheckTick                  := 0
 cachedExcludedRunning              := false
 lastExcludedCheckTick              := 0
 lastConnectedMonitorCount          := GetDetectedMonitorCount()
+lastPrimaryMonitorIdx              := MonitorGetPrimary()
 
 ExtraDimmerGuis                    := []
 SettingsGui                        := ""
@@ -706,7 +713,6 @@ if DllCall("GetCursorPos", "Ptr", initPt.Ptr) {
 PrimaryOverlayGui := Gui("-Caption +AlwaysOnTop +ToolWindow -DPIScale +E0x20 +E0x80000 +E0x08000000", "")
 PrimaryOverlayGui.BackColor := "000000"
 
-RegisterAllMonitorHotkeys()
 RegisterSessionLockHook()
 
 OnError(OnScriptRuntimeError)
@@ -741,12 +747,16 @@ StartGameAutomation()
 if (Run_As_Admin && !A_IsAdmin) {
     try {
         startupFlag := HasStartupArg() ? " /startup" : ""
+        handoffArgs := " --wait-pid " ProcessExist() startupFlag
+        ReleaseSingleInstanceMutex()
         if A_IsCompiled {
-            Run('*RunAs "' A_ScriptFullPath '"' startupFlag)
+            Run('*RunAs "' A_ScriptFullPath '"' handoffArgs)
         } else {
-            Run('*RunAs "' A_AhkPath '" "' A_ScriptFullPath '"' startupFlag)
+            Run('*RunAs "' A_AhkPath '" "' A_ScriptFullPath '"' handoffArgs)
         }
         ExitApp()
+    } catch {
+        AcquireSingleInstanceMutex()
     }
 }
 SyncWindowsTaskbarAutoHide(PresetTaskbarTarget(), true)
@@ -1984,14 +1994,9 @@ SettingsScrollTo(newPos) {
     delta := s.pos - newPos
     s.pos := newPos
     if delta {
-        pt := Buffer(8, 0)
-        rc := Buffer(16, 0)
-        for ctl in SettingsGui {
-            DllCall("GetWindowRect", "Ptr", ctl.Hwnd, "Ptr", rc)
-            NumPut("Int", NumGet(rc, 0, "Int"), "Int", NumGet(rc, 4, "Int"), pt)
-            DllCall("ScreenToClient", "Ptr", s.hwnd, "Ptr", pt)
-            DllCall("SetWindowPos", "Ptr", ctl.Hwnd, "Ptr", 0, "Int", NumGet(pt, 0, "Int"), "Int", NumGet(pt, 4, "Int") + delta, "Int", 0, "Int", 0, "UInt", 0x15)
-        }
+        ; SW_SCROLLCHILDREN (0x1) | SW_INVALIDATE (0x2) | SW_ERASE (0x4) shifts only direct children of s.hwnd,
+        ; keeping Tab3 internal tab-page child coordinates intact.
+        DllCall("ScrollWindowEx", "Ptr", s.hwnd, "Int", 0, "Int", delta, "Ptr", 0, "Ptr", 0, "Ptr", 0, "Ptr", 0, "UInt", 0x7)
         DllCall("RedrawWindow", "Ptr", s.hwnd, "Ptr", 0, "Ptr", 0, "UInt", 0x185)
     }
     si := Buffer(28, 0)
@@ -2075,6 +2080,16 @@ CloseSettingsGui(*) {
     SetTimer(StatsTabLiveTick, 0)
     SetTimer(SyncLiveHdrIndicators, 0)
     SetTimer(SyncSettingsLiveRefreshTimer, 0)
+    SetTimer(TabPillTick, 0)
+    SetTimer(TabHoverTick, 0)
+    pillSt := TabPillState()
+    pillSt.timerOn := false
+    pillSt.anim := false
+    hovSt := TabHoverState()
+    hovSt.timerOn := false
+    hovSt.prog.Clear()
+    TabAnimBoostSet("pill", false)
+    TabAnimBoostSet("hover", false)
     if isDraggingTrayRow {
         DllCall("ReleaseCapture")
     }
@@ -2103,6 +2118,9 @@ BackdropSetCachedMode(SettingsGui.Hwnd, "")
         try SettingsGui.Destroy()
     }
     SettingsGui := ""
+    scrollSt := SettingsScrollState()
+    scrollSt.hwnd := 0
+    scrollSt.pos := 0
     global HoverTipMap
     deadTips := []
     for h, _ in HoverTipMap {
@@ -2116,8 +2134,7 @@ BackdropSetCachedMode(SettingsGui.Hwnd, "")
     ; [hide-fix-4] Closing the window hands focus back to the desktop. Re-assert the hidden cursor / desktop icons right away
     ; instead of waiting for the next timer tick.
  try {
-        RegisterUtilityHotkeys()
-        RegisterAllMonitorHotkeys()
+        RegisterAllHotkeys()
         UpdateCursorVisibility()
         lastIconEnforceTick := 0
         EnforceDesktopIconAlpha()
@@ -2156,7 +2173,7 @@ CommitSettingsFromGui(
     global Extra_HDR_Desktop_Sec, Extra_HDR_Normal_Sec, Extra_HDR_Comp_Sec, Extra_HDR_Paused_Sec
     global Comp_Games_List, Excluded_Processes_List, TrayMenuItems, Tray_Menu_Config, lastCompCheckTick, lastExcludedCheckTick
     global Media_Players_List, Browsers_List
-    global isAutoPrimaryDimmed, isManualBlackoutOn, isManualPrimaryDimOn, isAutoExtraDimmed, isManualExtraDimOn, manualExtraMonSet, extraMonDimmedSet
+    global isAutoPrimaryDimmed, isManualBlackoutOn, isManualPrimaryDimOn, isAutoExtraDimmed, isManualExtraDimOn, manualExtraMonSet, extraMonDimmedSet, extraMonPreDimSet, MAX_MONITORS
     global ThemeRebuilding
 
     savedTab := 1
@@ -2188,7 +2205,7 @@ CommitSettingsFromGui(
     OLED_Refresh_Reminder_Days    := BrowserNum(refreshDays, 0, 0, 365)
     OLED_Refresh_Reminder_Hours   := BrowserNum(refreshHours, 1, 0, 23)
     OLED_Refresh_Reminder_Minutes := BrowserNum(refreshMins, 30, 0, 59)
-    OLED_Refresh_Popup_Monitor    := BrowserNum(popupMon, 1, 1, 5)
+    OLED_Refresh_Popup_Monitor    := BrowserNum(popupMon, 1, 1, MAX_MONITORS)
     OLED_Refresh_Alert_Style      := (alertStyle = "Notification") ? "Notification" : "Popup"
     OLED_Refresh_Popup_Sound      := (popupSound != "") ? popupSound : "None"
 
@@ -2263,8 +2280,7 @@ Desktop_Hide_Enabled          := !!deskHide
     for mIdx, hkCtrl in hkControlsMap {
         SetMonitorHotkeyVar(mIdx, hkCtrl.Value)
     }
-    CommitUtilityHotkeys()
-    RegisterAllMonitorHotkeys()    ; after the utility values are stored: it also registers the Toggle All Monitors key
+    CommitUtilityHotkeys()    ; registers monitor hotkeys first, then utility hotkeys so OpenSettings is never clobbered
 
     TrayMenuItems := CloneTrayItems(trayItemsDraft)
     Tray_Menu_Config := SerializeTrayItems(TrayMenuItems)
@@ -2297,9 +2313,10 @@ Desktop_Hide_Enabled          := !!deskHide
         SetDesktopIconsTarget(true)
     }
     activeExtraAlphaCap := GetActiveExtraDimAlpha()
-    if ((!IsAnyExtraMonAutoEnabled() || activeExtraAlphaCap = 0) && isAutoExtraDimmed && manualExtraMonSet.Count = 0) {
+    if ((!IsAnyExtraMonAutoEnabled() || activeExtraAlphaCap = 0) && (isAutoExtraDimmed || extraMonPreDimSet.Count > 0) && manualExtraMonSet.Count = 0) {
         isAutoExtraDimmed := false
         extraMonDimmedSet := Map()
+        extraMonPreDimSet := Map()
         StartExtraFade(0)
     } else if (isAutoExtraDimmed || isManualExtraDimOn || manualExtraMonSet.Count > 0) {
         StartExtraFade(activeExtraAlphaCap)

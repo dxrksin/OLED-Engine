@@ -76,7 +76,7 @@ CheckIdleActivity(resetBaseline := false) {
 
 CheckIdleActivityCore(resetBaseline) {
     global isPeekActive, prevTimeIdle, lastMonitorHotkeyTick, MONITOR_HOTKEY_QUIET_MS
-    global prevLButtonDown, prevRButtonDown, lastWheelTick
+    global prevLButtonDown, prevRButtonDown, lastWheelTick, lastMouseX, lastMouseY
     static seenWheelTick := 0, prevExtraBtnsDown := false
     if resetBaseline {
         prevTimeIdle := A_TimeIdlePhysical
@@ -84,6 +84,11 @@ CheckIdleActivityCore(resetBaseline) {
         prevLButtonDown := GetKeyState("LButton", "P")
         prevRButtonDown := GetKeyState("RButton", "P")
         prevExtraBtnsDown := GetKeyState("MButton", "P") || GetKeyState("XButton1", "P") || GetKeyState("XButton2", "P")
+        pt0 := Buffer(8, 0)
+        if DllCall("GetCursorPos", "Ptr", pt0.Ptr) {
+            lastMouseX := NumGet(pt0, 0, "Int")
+            lastMouseY := NumGet(pt0, 4, "Int")
+        }
         return
     }
     if isPeekActive {    ; [peek] the Peek key is held: nothing may wake, dim or reset a timer meanwhile (Hotkeys.ahk)
@@ -113,7 +118,7 @@ CheckIdleActivityCore(resetBaseline) {
     }
     global lastPrimaryActiveTick, lastDesktopIconActiveTick, lastExtraActiveTick
     global wasOnExtraMonitor
-    global lastMouseX, lastMouseY, lastGamepadPackets
+    global lastGamepadPackets
     global Primary_Auto_Enabled, Comp_Game_Auto_SDR_Enabled, Extra_Auto_Enabled, Extra_Comp_Game_Auto_SDR, Desktop_Hide_Enabled, Desktop_Idle_Sec
     global switchedToSdrForCompGame, lastDebugStateSig
     static wasCompGameRunning := false
@@ -253,7 +258,9 @@ curTimeIdle := A_TimeIdlePhysical
             lastCursorInputTick := now
             lastExtraActiveTick := now
             if (activeExtraMon > 0 && activeExtraMon != MonitorGetPrimary()) {
-                extraMonLastActiveTick[activeExtraMon] := now
+                if (!extraMonDimmedSet.Has(activeExtraMon) || WakeEventAllowed(activeExtraMon, mouseClicked, mouseMoved && !spuriousMove)) {
+                    extraMonLastActiveTick[activeExtraMon] := now
+                }
             }
         }
 ProcessManualExtraWake(now, hasCursorPos, curX, curY, activeExtraMon, mouseClicked, mouseMoved && !spuriousMove)
@@ -557,8 +564,6 @@ RunExtraAutoDim(now, snap, compRunningNow, displaySettling) {
             if changedSet {
                 SetupTrayMenu()
             }
-        } else if (isManualPrimaryDimOn && (isAutoExtraDimmed || extraMonPreDimSet.Count > 0)) {
-            StartExtraFade(GetActiveExtraDimAlpha())
         }
     } else {
         if (extraMonPreDimSet.Count > 0) {    ; [gentle] the auto-dim conditions ended (auto turned off, manual dim started...): drop any heads-up
@@ -677,23 +682,29 @@ ResumeDimmingNow(*) {
 }
 
 ToggleAutomationPause(*) {
-    PeekEnd()    ; a held Peek must not restore an older state over this
-    global extraMonDimmedSet
+    global extraMonDimmedSet, isManualExtraDimOn, primaryPreDimAlpha
     global isAutomationPaused, isAutoPrimaryDimmed, isManualBlackoutOn, isManualPrimaryDimOn, isAutoExtraDimmed, manualExtraMonSet, extraMonPreDimSet, pauseResumeAtTick
-    isAutomationPaused := !isAutomationPaused
+    enteringPause := !isAutomationPaused
+    if enteringPause {
+        CancelPeekState()    ; entering pause during a held Peek must not flash saved overlays back ON
+    } else {
+        PeekEnd()
+    }
+    isAutomationPaused := enteringPause
     pauseResumeAtTick := 0    ; any timed pause is over (TrayPauseFor sets a new end time right after this)
     SetTimer(TimedPauseExpired, 0)
 
     if isAutomationPaused {
         isAutoPrimaryDimmed := false
+        primaryPreDimAlpha  := 0
         if (!isManualBlackoutOn && !isManualPrimaryDimOn) {
             StartPrimaryOverlayFade(0)
         }
-        if (isAutoExtraDimmed || extraMonPreDimSet.Count > 0) {
+        if (isAutoExtraDimmed || extraMonDimmedSet.Count > 0 || extraMonPreDimSet.Count > 0) {
             isAutoExtraDimmed := false
             extraMonDimmedSet := Map()
             extraMonPreDimSet := Map()
-            if (manualExtraMonSet.Count = 0) {
+            if (!isManualExtraDimOn && manualExtraMonSet.Count = 0) {
                 StartExtraFade(0)
             }
         }

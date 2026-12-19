@@ -34,7 +34,9 @@ BuildAboutTab(g, tabs, lay, aboutTabIdx, tabH) {
     StyleControlTheme(chkAutoUpd, UI_Dark_Mode)
     RegisterTip(chkAutoUpd, "Quietly checks GitHub for a newer version about 30 seconds after OLED Engine starts, and shows a tray notice if one exists. Saved instantly.")
     chkAutoUpd.OnEvent("Click", (ctl, *) => IniWrite(ctl.Value ? 1 : 0, IniPath, "Updates", "AutoCheck"))
-    txtUpdStatus := g.AddText("x" (lay.ix + lay.iw - 330) " y" (aboutY + 54) " w330 h20 +Right", "")
+    updX := lay.ix + 292
+    updW := Max(80, lay.ix + lay.iw - updX)
+    txtUpdStatus := g.AddText("x" updX " y" (aboutY + 54) " w" updW " h20 +Right", "")
     StyleControlTheme(txtUpdStatus, UI_Dark_Mode, true)
     SetUpdateStatusCtrl(txtUpdStatus)
 
@@ -287,10 +289,7 @@ BuildAboutTab(g, tabs, lay, aboutTabIdx, tabH) {
     aboutLater.Push(btnOpenErrLog)
     aboutLater.Push(btnOpenLogsDir)
     btnOpenErrLog.OnEvent("Click", (*) => OpenErrorLogFile())
-    btnOpenLogsDir.OnEvent("Click", (*) => (
-        DirCreate(A_ScriptDir "\logs"),
-        RunAsDesktopUser(A_ScriptDir "\logs")
-    ))
+    btnOpenLogsDir.OnEvent("Click", (*) => OpenLogsFolder())
     btnBugReport := g.AddButton("x" (lay.ir - 150) " y" crashBtnY " w150 h26", "🐞  Report a Bug")
     StyleControlTheme(btnBugReport, UI_Dark_Mode)
     aboutLater.Push(btnBugReport)
@@ -459,4 +458,12 @@ OpenReleaseNotesWindow(entries) {
         }
     }
     ClearNotesSel()
+}
+
+OpenLogsFolder() {
+    logDir := A_ScriptDir "\logs"
+    if !DirExist(logDir) {
+        try DirCreate(logDir)
+    }
+    RunAsDesktopUser(logDir)
 }
