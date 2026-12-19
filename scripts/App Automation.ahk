@@ -151,7 +151,12 @@ InitGameAutomation(TargetGui, TabControl, TabName := "Automation") {
     AutoUI["BtnResetGames"].OnEvent("Click", (*) => ResetAllTriggerGames())
 
     AutoUI["BoxApps"] := GaSectionBox(TargetGui, 280, 254, 244, 202, "Close on Start / Reopen on Exit", dark)
-    AutoUI["LbApps"]        := TargetGui.AddListBox("x292 y276 w220 h140 Sort +VScroll", [])
+    AutoUI["LbApps"] := TargetGui.AddListBox("x292 y276 w220 h116 Sort +VScroll", [])
+    force := TargetGui.AddCheckbox("x292 y398 w220 h20 Checked" DraftCfg["ForceClose"], "Force close remaining apps")
+    AutoUI["ChkForceClose"] := force
+    force.OnEvent("Click", OnToggleForceClose)
+    GaStyle(force, dark)
+    GaTip(force, "Off by default. Allow forced termination of apps and helpers that remain after a close request. Unsaved work may be lost.")
     AutoUI["BtnPickApp"]    := TargetGui.AddButton("x286 y422 w72 h25", "Running...")
     AutoUI["BtnAddAppFile"] := TargetGui.AddButton("x360 y422 w48 h25", "Add...")
     AutoUI["BtnRemApp"]     := TargetGui.AddButton("x410 y422 w58 h25", "Remove")
@@ -209,6 +214,7 @@ InitGameAutomation(TargetGui, TabControl, TabName := "Automation") {
 
  AutoUI["LinkedControls"] := [
         AutoUI["ChkGsync"],
+        AutoUI["ChkForceClose"],
         AutoUI["LbGames"], AutoUI["BtnPickGame"], AutoUI["BtnAddGameFile"], AutoUI["BtnRemGame"], AutoUI["BtnResetGames"],
         AutoUI["LbApps"], AutoUI["BtnPickApp"], AutoUI["BtnAddAppFile"], AutoUI["BtnRemApp"], AutoUI["BtnResetApps"],
         AutoUI["LblDelay"], AutoUI["EdtDelay"], AutoUI["UdDelay"], AutoUI["BtnTestOff"], AutoUI["BtnTestOn"]
@@ -236,6 +242,7 @@ ApplyAutomationChanges() {
 
     AutoCfg := Map(
         "Enabled", DraftCfg["Enabled"],
+        "ForceClose", DraftCfg["ForceClose"],
         "GsyncEnabled", DraftCfg.Has("GsyncEnabled") ? DraftCfg["GsyncEnabled"] : true,
         "ExitDelaySec", DraftCfg["ExitDelaySec"],
         "NpiExe", DraftCfg["NpiExe"],
@@ -273,6 +280,7 @@ SyncDraftFromConfig() {
     global AutoCfg, DraftCfg, HasPendingChanges
     DraftCfg := Map(
         "Enabled", AutoCfg["Enabled"],
+        "ForceClose", AutoCfg["ForceClose"],
         "GsyncEnabled", AutoCfg.Has("GsyncEnabled") ? AutoCfg["GsyncEnabled"] : true,
         "ExitDelaySec", AutoCfg["ExitDelaySec"],
         "NpiExe", AutoCfg["NpiExe"],
@@ -470,7 +478,8 @@ GaResizeAutomation(guiW, guiH) {
         AutoUI["BtnResetGames"].Move(34 + pickW + addW + remW + 6, listBtnY, resetW)
 
         AutoUI["BoxApps"].Move(rightColX,, colW, listBoxH)
-        AutoUI["LbApps"].Move(rightColX + 12,, innerW, listH)
+        AutoUI["LbApps"].Move(rightColX + 12,, innerW, listH - 24)
+        AutoUI["ChkForceClose"].Move(rightColX + 12, listBtnY - 24, innerW)
         AutoUI["BtnPickApp"].Move(rightColX + 6, listBtnY, pickW)
         AutoUI["BtnAddAppFile"].Move(rightColX + 6 + pickW + 2, listBtnY, addW)
         AutoUI["BtnRemApp"].Move(rightColX + 6 + pickW + addW + 4, listBtnY, remW)
@@ -766,6 +775,7 @@ CheckGameAutomationCore() {
                 RefreshStatusLabels()
             }
         } else if (ActiveTriggerGame != activeGame) {
+            try SuspendAppsForGame(activeGame, AutoCfg)
             ActiveTriggerGame := activeGame
             RefreshStatusLabels()
         }
@@ -1073,10 +1083,15 @@ IsGenuineChildProcess(pid, ppid) {
 }
 
 SuspendAppsForGame(gameExe, cfgOverride := 0) {
-    global ClosedAppsMap
-    ClosedAppsMap.Clear()
-
-    appsToClose := GetAppsForGame(gameExe, cfgOverride)
+    global ClosedAppsMap, AutoCfg
+    cfg := IsObject(cfgOverride) ? cfgOverride : AutoCfg
+    appsToClose := GetAppsForGame(gameExe, cfg)
+    ; Keep the original launch records for apps shared by consecutive games.
+    keep := Map()
+    for exe in appsToClose {
+        keep[StrLower(Trim(exe))] := true
+    }
+    ResumeSuspendedApps(keep)
     if (appsToClose.Length = 0) {
         return
     }
@@ -1088,6 +1103,9 @@ SuspendAppsForGame(gameExe, cfgOverride := 0) {
             continue
         }
         targetLow := StrLower(cleanExe)
+        if ClosedAppsMap.Has(targetLow) {
+            continue
+        }
         if IsProtectedProcess(targetLow) {
             GaLog("Not closing a Windows system process: " cleanExe)
             continue
@@ -1107,7 +1125,7 @@ SuspendAppsForGame(gameExe, cfgOverride := 0) {
             }
         }
 
-        if (seedPids.Count = 0) {
+        if (!seedPids.Count || !IsLocalPath(launchPath) || !FileExist(launchPath)) {
             continue
         }
 
@@ -1136,22 +1154,13 @@ SuspendAppsForGame(gameExe, cfgOverride := 0) {
               }
         }
 
-        ; Store executable path, arguments & working directory BEFORE terminating processes so ExitGameMode can reliably reopen it
-        ClosedAppsMap[cleanExe] := {
-            exe: cleanExe,
-            path: launchPath,
-            args: launchArgs,
-            workDir: launchDir
-        }
-
         ; Build protected PID set BEFORE seeding/expanding/closing so protected processes and trigger games
         ; (and their children/helpers) can never be closed or traversed transitively.
         own := DllCall("GetCurrentProcessId")
         selfPath := StrLower(A_IsCompiled ? A_ScriptFullPath : A_AhkPath)
         gameExes := Map(StrLower(Trim(gameExe)), true)
         try {
-            sweepCfg := IsObject(cfgOverride) ? cfgOverride : AutoCfg
-            for tg in sweepCfg["TriggerGames"] {
+            for tg in cfg["TriggerGames"] {
                 gameExes[StrLower(Trim(tg))] := true
             }
         }
@@ -1167,6 +1176,26 @@ SuspendAppsForGame(gameExe, cfgOverride := 0) {
             if !protectedPids.Has(pid) {
                 killPids[pid] := true
             }
+        }
+
+        if !killPids.Count {
+            continue
+        }
+        closeRequested := false
+        for pid in killPids {
+            if WinExist("ahk_pid " pid) {
+                try {
+                    WinClose("ahk_pid " pid)
+                    closeRequested := true
+                }
+            }
+        }
+        if (closeRequested || cfg["ForceClose"]) {
+            ClosedAppsMap[targetLow] := {exe: cleanExe, path: launchPath, args: launchArgs, workDir: launchDir}
+        }
+        ; A save prompt may still be open. Only escalate with explicit consent.
+        if !cfg["ForceClose"] {
+            continue
         }
 
         ; 1) Expand to all child/descendant processes spawned by the app (never crossing into protected/game processes)
@@ -1191,12 +1220,6 @@ SuspendAppsForGame(gameExe, cfgOverride := 0) {
             }
         }
 
-        ; Gracefully close main windows first
-        for pid, _ in seedPids {
-            if (!protectedPids.Has(pid) && WinExist("ahk_pid " pid)) {
-                try WinClose("ahk_pid " pid)
-            }
-        }
         Sleep(250)
 
         ; Force-terminate all remaining seed + linked processes
@@ -1214,13 +1237,14 @@ SuspendAppsForGame(gameExe, cfgOverride := 0) {
     }
 }
 
-ResumeSuspendedApps() {
+ResumeSuspendedApps(keep := "") {
     global ClosedAppsMap
-    if (ClosedAppsMap.Count = 0) {
-        return
-    }
-    for exeName, info in ClosedAppsMap {
+    for exeName, info in ClosedAppsMap.Clone() {
+        if (IsObject(keep) && keep.Has(exeName)) {
+            continue
+        }
         if ProcessExist(info.exe) {
+            ClosedAppsMap.Delete(exeName)
             continue
         }
         ; Only the exact path recorded before closing is reopened, never a bare exe name
@@ -1229,13 +1253,14 @@ ResumeSuspendedApps() {
             dir := (info.workDir != "" && DirExist(info.workDir)) ? info.workDir : ""
             if !RunAsDesktopUser(info.path, args, dir) {
                 GaLog("Could not reopen " info.exe)
+                continue
             }
+            ClosedAppsMap.Delete(exeName)
         } else {
             GaLog("Not reopened (no usable path was recorded): " info.exe)
         }
         Sleep(150)
     }
-    ClosedAppsMap.Clear()
 }
 
 ; ==============================================================================
@@ -1676,6 +1701,12 @@ BrowseFileSetting(cfgKey, editKey, dialogTitle, filter) {
     MarkAutomationDirty()
 }
 
+OnToggleForceClose(ctrl, *) {
+    global DraftCfg
+    DraftCfg["ForceClose"] := !!ctrl.Value
+    MarkAutomationDirty()
+}
+
 OnToggleAutomation(ctrl, *) {
     global DraftCfg
     DraftCfg["Enabled"] := !!ctrl.Value
@@ -1708,6 +1739,7 @@ LoadAutomationConfig() {
     ; [persist-fix] These used to be forced to 0 / empty on every start, so "Enable Game Automation", "Enable G-Sync Automation",
     ; the trigger games and the per-game app lists all reset after every reload. They are now read back from the ini.
     AutoCfg["Enabled"]      := (IniRead(AutoIniPath, "General", "Enabled", "0") = "1") ? 1 : 0
+    AutoCfg["ForceClose"] := IniRead(AutoIniPath, "General", "ForceClose", "0") = "1"
     AutoCfg["GsyncEnabled"] := (IniRead(AutoIniPath, "General", "GsyncEnabled", "0") = "1") ? 1 : 0
     exitDelay := IniRead(AutoIniPath, "General", "ExitDelaySec", "6")
     AutoCfg["ExitDelaySec"] := IsInteger(exitDelay) ? Max(0, Integer(exitDelay)) : 6
@@ -1741,6 +1773,7 @@ LoadAutomationConfig() {
 SaveAutomationConfig() {
     global AutoCfg, AutoIniPath, LastAppliedGsyncState
     IniWrite(AutoCfg["Enabled"], AutoIniPath, "General", "Enabled")
+    IniWrite(AutoCfg["ForceClose"], AutoIniPath, "General", "ForceClose")
     IniWrite(AutoCfg.Has("GsyncEnabled") ? (AutoCfg["GsyncEnabled"] ? 1 : 0) : 1, AutoIniPath, "General", "GsyncEnabled")
     IniWrite(AutoCfg["ExitDelaySec"], AutoIniPath, "General", "ExitDelaySec")
     IniWrite(AutoCfg["NpiExe"], AutoIniPath, "Paths", "NpiExe")

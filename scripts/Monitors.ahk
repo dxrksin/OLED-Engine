@@ -191,9 +191,42 @@ GetExtraMonitorAtPoint(x, y) {
 IsPointOnExtraMonitor(x, y) {
     return (GetExtraMonitorAtPoint(x, y) > 0)
 }
+RegisterDisplayPowerHook() {
+    global displayPowerGuid, displayPowerHandle
+    displayPowerGuid := Buffer(16)
+    ; GUID_CONSOLE_DISPLAY_STATE reports the actual power state, including wake.
+    DllCall("ole32\CLSIDFromString", "WStr", "{6FE69556-704A-47A0-8F24-C28D936FDA47}", "Ptr", displayPowerGuid, "HRESULT")
+    displayPowerHandle := DllCall("RegisterPowerSettingNotification", "Ptr", A_ScriptHwnd, "Ptr", displayPowerGuid, "UInt", 0, "Ptr")
+}
+
+UnregisterDisplayPowerHook() {
+    global displayPowerHandle
+    if (IsSet(displayPowerHandle) && displayPowerHandle) {
+        DllCall("UnregisterPowerSettingNotification", "Ptr", displayPowerHandle)
+        displayPowerHandle := 0
+    }
+}
+
+UpdateDisplayPowerState(ptr) {
+    global displayPowerGuid, displaysOff
+    ; A WM_POWERBROADCAST message can also be sent with an invalid pointer.
+    data := Buffer(24)
+    if (!ptr || !IsSet(displayPowerGuid)
+        || !DllCall("ReadProcessMemory", "Ptr", -1, "Ptr", ptr, "Ptr", data, "UPtr", data.Size, "Ptr", 0)) {
+        return
+    }
+    if (NumGet(data, 16, "UInt") = 4 && DllCall("ntdll\RtlCompareMemory", "Ptr", data, "Ptr", displayPowerGuid, "UPtr", 16, "UPtr") = 16) {
+        displaysOff := NumGet(data, 20, "UInt") = 0
+    }
+}
+
 OnDisplayOrPowerChange(wParam, lParam, msg, hwnd) {
     global lastDisplayChangeTick
-    ; WM_POWERBROADCAST also fires for harmless power events; only a resume from sleep matters here
+    if (msg = 0x0218 && wParam = 0x8013) {    ; PBT_POWERSETTINGCHANGE
+        UpdateDisplayPowerState(lParam)
+        return
+    }
+    ; Only resume events need a topology refresh.
     if (msg = 0x0218 && wParam != 0x7 && wParam != 0x12) {
         return
     }

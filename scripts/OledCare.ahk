@@ -264,7 +264,7 @@ TickOledCare() {
     global primaryWakeCount, secondaryWakeCount, primaryDimBlackoutTriggers, secondaryDimBlackoutTriggers
     global wasPrimaryDimOrBlackoutStat, wasSecondaryDimStat
     global isManualBlackoutOn, isManualPrimaryDimOn, isAutoPrimaryDimmed, currentPrimaryAlpha
-    global isAutoExtraDimmed, isManualExtraDimOn, currentExtraAlpha, manualExtraMonSet, longIdleDdcOff
+    global isAutoExtraDimmed, isManualExtraDimOn, currentExtraAlpha, manualExtraMonSet, longIdleDdcOff, displaysOff
     global OLED_Refresh_Reminder_Enabled, lastRefreshPromptTick, pendingRefreshReminder, isSessionLocked
     static saveTickCounter := 0
 
@@ -277,8 +277,8 @@ TickOledCare() {
         return
     }
 
-    priDdcOff := longIdleDdcOff.Has(MonitorGetPrimary())
-    isPrimaryDimOrBlackoutNow := isManualBlackoutOn || isManualPrimaryDimOn || isAutoPrimaryDimmed || (currentPrimaryAlpha >= 200) || priDdcOff
+    primaryOff := displaysOff || longIdleDdcOff.Has(MonitorGetPrimary())
+    isPrimaryDimOrBlackoutNow := isManualBlackoutOn || isManualPrimaryDimOn || isAutoPrimaryDimmed || (currentPrimaryAlpha >= 200) || primaryOff
     if (isPrimaryDimOrBlackoutNow && !wasPrimaryDimOrBlackoutStat) {
         primaryDimBlackoutTriggers += 1
     } else if (!isPrimaryDimOrBlackoutNow && wasPrimaryDimOrBlackoutStat) {
@@ -286,11 +286,11 @@ TickOledCare() {
     }
     wasPrimaryDimOrBlackoutStat := isPrimaryDimOrBlackoutNow
     ; Weekly report (scripts\UsageStats.ahk): memory only, no timer, no disk. 0 active / 1 idle dim / 2 manual dim / 3 manual blackout or screen off
-    try UsageStats.Tick(MonitorGetPrimary(), (isManualBlackoutOn || priDdcOff) ? 3 : (isManualPrimaryDimOn ? 2 : (isPrimaryDimOrBlackoutNow ? 1 : 0)), delta)
+    try UsageStats.Tick(MonitorGetPrimary(), (isManualBlackoutOn || primaryOff) ? 3 : (isManualPrimaryDimOn ? 2 : (isPrimaryDimOrBlackoutNow ? 1 : 0)), delta)
 
     if isPrimaryDimOrBlackoutNow {
         primaryDimmedMs += delta
-        blackedOut := isManualBlackoutOn || currentPrimaryAlpha >= 255 || priDdcOff
+        blackedOut := isManualBlackoutOn || currentPrimaryAlpha >= 255 || primaryOff
         if !blackedOut {
             oledActiveMsSinceRefresh += delta    ; dim keeps counting, blackout / screen off pauses
         }
@@ -300,7 +300,8 @@ TickOledCare() {
     }
 
     if (GetDetectedMonitorCount() > 1) {
-        isSecondaryDimNow := isAutoExtraDimmed || isManualExtraDimOn || (manualExtraMonSet.Count > 0) || (currentExtraAlpha >= 100)
+        extraOff := longIdleDdcOff.Count > (longIdleDdcOff.Has(MonitorGetPrimary()) ? 1 : 0)
+        isSecondaryDimNow := displaysOff || extraOff || isAutoExtraDimmed || isManualExtraDimOn || (manualExtraMonSet.Count > 0) || (currentExtraAlpha >= 100)
         if (isSecondaryDimNow && !wasSecondaryDimStat) {
             secondaryDimBlackoutTriggers += 1
         } else if (!isSecondaryDimNow && wasSecondaryDimStat) {
@@ -322,14 +323,16 @@ TickOledCare() {
                 continue
             }
             st := GetExtraMonStat(i)
-            dimNow := IsExtraMonDimmedNow(i)
+            off := displaysOff || longIdleDdcOff.Has(i)
+            dimNow := off || IsExtraMonDimmedNow(i)
             if (dimNow && !st.was) {
                 st.trig += 1
             } else if (!dimNow && st.was) {
                 st.wake += 1
             }
             st.was := dimNow
-            try UsageStats.Tick(i, dimNow ? ((isManualExtraDimOn || manualExtraMonSet.Has(i)) ? 2 : 1) : 0, delta)
+            category := off ? 3 : (!dimNow ? 0 : (isManualExtraDimOn || manualExtraMonSet.Has(i) ? 2 : 1))
+            try UsageStats.Tick(i, category, delta)
             if dimNow {
                 st.dim += delta
             } else {

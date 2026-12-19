@@ -160,6 +160,8 @@ CleanupOnExit(exitReason, exitCode) {
     try LongIdleWakeAll()
     DebugLogEvent("OLED Engine stopped (" exitReason ")")
     for fn in [
+        (*) => FlushPendingSaves(),
+        (*) => UnregisterDisplayPowerHook(),
         (*) => MediaSessionMonitor.Shutdown(),
         (*) => NeverDim.PdhShutdown(),
         (*) => StopDesktopIconWinEventHook(),
@@ -236,7 +238,7 @@ OnRunAdminToggle(ctrl, *) {
     global Run_As_Admin, SettingsGui
     Run_As_Admin := !!ctrl.Value
     MarkSettingsDirty()
-    SetTimer(SavePresetsToIni, -500)
+    QueuePresetSave()
     if (!Run_As_Admin || A_IsAdmin) {
         return
     }
@@ -248,7 +250,6 @@ OnRunAdminToggle(ctrl, *) {
     if (MsgBox(ask, "Run as administrator", "YesNo Icon?") != "Yes") {
         return
     }
-    SetTimer(SavePresetsToIni, 0)
     SavePresetsToIni()
     try {
         startupFlag := HasStartupArg() ? " /startup" : ""
