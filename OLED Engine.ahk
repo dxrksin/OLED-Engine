@@ -242,10 +242,10 @@ UI_Dark_Mode                  := true        ; [true / false] true = Dark Mode, 
 Debug_Log_Enabled             := false        ; [true / false] Default OFF; write live state/context/HDR/dim telemetry to log file
 Debug_Log_Path                := ""        ; [File path] Custom log file path (blank = logs\debug.log next to the app)
 Sound_Volume_Step             := 1        ; 0, 1, 2, 3 (4 click positions total)
-UI_Custom_Color               := "29062D"        ; [Blank or RRGGBB hex] Custom background color for the menu / Settings UI (blank = plain Dark or Light mode)
-UI_Accent_Mode                := "custom"        ; ["windows" / "custom"] windows = follow the Windows accent color
+UI_Custom_Color               := "0A0A0A"        ; [Blank or RRGGBB hex] Custom background color for the menu / Settings UI (blank = plain Dark or Light mode)
+UI_Accent_Mode                := "windows"        ; ["windows" / "custom"] windows = follow the Windows accent color
 UI_Backdrop                   := "micaalt"        ; ["none" / "mica" / "micaalt" / "acrylic"] Windows 11 (22H2+) window material for the menu / Settings UI. While it is on, the window background comes from the material and the custom background color is not used.
-UI_Accent_Color               := "AB1818"        ; [RRGGBB hex] used when UI_Accent_Mode is "custom"
+UI_Accent_Color               := "30A46C"        ; [RRGGBB hex] used when UI_Accent_Mode is "custom"
 OLED_Refresh_Reminder_Enabled := true        ; [true / false] Optional toggle for manual OSD pixel refresh reminders
 OLED_Refresh_Reminder_Days    := 7        ; [Days] Days part of reminder interval
 OLED_Refresh_Reminder_Hours   := 0        ; [Hours] Hours part of reminder interval
@@ -277,10 +277,10 @@ Primary_HDR_Paused_Sec        := 10        ; [Seconds] Monitor 1 idle delay when
 Extra_Auto_Enabled            := true        ; [true / false] Enable automatic idle dim / blackout on Monitor 2
 Extra_HDR_SDR_Mode_Enabled    := false        ; [true / false] true = Separate HDR & SDR profiles (when HDR supported), false = Unified
 Extra_Comp_Game_Auto_SDR      := false        ; [true / false] Switch Monitor 2 to SDR when a competitive game starts
-Extra_Dim_Percent             := 73        ; [Percent 0-100] Monitor 2 SDR / Unified dim level (100 = pure #000000 blackout)
+Extra_Dim_Percent             := 65        ; [Percent 0-100] Monitor 2 SDR / Unified dim level (100 = pure #000000 blackout)
 Extra_HDR_Dim_Percent         := 73        ; [Percent 0-100] Monitor 2 HDR dim level (100 = pure #000000 blackout)
 Extra_Fade_Ms                 := 653        ; [Milliseconds] Smooth fade speed for Monitor 2 (0 = instant)
-Extra_SDR_Desktop_Sec         := 20        ; [Seconds] Monitor 2 SDR idle delay on Desktop
+Extra_SDR_Desktop_Sec         := 25        ; [Seconds] Monitor 2 SDR idle delay on Desktop
 Extra_SDR_Normal_Sec          := 15        ; [Seconds] Monitor 2 SDR idle delay in Standard Games
 Extra_SDR_Comp_Sec            := 8        ; [Seconds] Monitor 2 SDR idle delay in Competitive Games
 Extra_SDR_Paused_Sec          := 10        ; [Seconds] Monitor 2 SDR idle delay when a Video is PAUSED
@@ -1801,45 +1801,72 @@ SetUnsavedFade(show) {
         s.prog := s.tgt
         return
     }
-    if show {
-        SettingsUnsavedCtrl.Visible := true
-    }
+    ; [fade-in-fix] the control is always "visible" and only its text colour fades (no show / hide of the window itself).
     if (s.prog = s.tgt) {
-        if !show {
-            SettingsUnsavedCtrl.Visible := false
-        }
         return
     }
-    s.last := A_TickCount
-    if !s.on {
-        s.on := true
-        SetTimer(UnsavedFadeTick, 15)
+    ; [unsaved-smooth] Time-based glide (high-resolution clock, smoothstep, 160 ms) from wherever the text is right now, one repaint per
+    ; screen refresh, and the engine runs above BelowNormal while it moves.
+    s.from := s.prog
+    s.t0 := TabAnimNowMs()
+    if s.on {    ; a fade is already running: it simply follows the new target from where the text is now
+        return
+    }
+    ; [unsaved-loop] The fade runs as a short loop right here instead of from a SetTimer: the timer was only serviced when the mouse moved
+    ; (the text sat at its first, dark frame until then). Sleep() keeps the window responsive while the loop runs (~160 ms).
+    s.on := true
+    UnsavedFadeBoost(true)
+    try {
+        Loop {
+            if UnsavedFadeTick() {
+                break
+            }
+            Sleep(1)
+        }
+    } finally {
+        s.on := false
+        UnsavedFadeBoost(false)
     }
 }
 
+UnsavedFadeBoost(on) {
+    static boosted := false
+    if (on = boosted) {
+        return
+    }
+    boosted := on
+    if (on) {
+        try ProcessSetPriority("AboveNormal")
+    } else if !(TabAnimBoost().pill || TabAnimBoost().hover) {
+        try ProcessSetPriority("BelowNormal")
+    }
+}
+
+; One frame of the fade. Returns true when the fade is finished (or the label is gone).
 UnsavedFadeTick() {
     global SettingsUnsavedCtrl
     s := UnsavedFadeState()
     if !IsObject(SettingsUnsavedCtrl) {
-        s.on := false
-        SetTimer(UnsavedFadeTick, 0)
-        return
+        return true
     }
-    now := A_TickCount
-    step := Min(60, now - s.last) / 120    ; ~120 ms fade in / out
-    s.last := now
-    s.prog := (s.prog < s.tgt) ? Min(s.tgt, s.prog + step) : Max(s.tgt, s.prog - step)
-    if (s.prog = s.tgt) {
-        s.on := false
-        SetTimer(UnsavedFadeTick, 0)
-        if (s.tgt = 0.0) {
-            try SettingsUnsavedCtrl.Visible := false
-        }
+    p := Min(1.0, Max(0.0, (TabAnimNowMs() - s.t0) / 160))
+    k := p * p * (3 - 2 * p)    ; smoothstep
+    s.prog := s.from + (s.tgt - s.from) * k
+    done := (p >= 1.0)
+    if done {
+        s.prog := s.tgt
     }
     try {
-        DllCall("InvalidateRect", "Ptr", SettingsUnsavedCtrl.Hwnd, "Ptr", 0, "Int", 0)
-        DllCall("UpdateWindow", "Ptr", SettingsUnsavedCtrl.Hwnd)
+        ; [unsaved-erase] RDW_INVALIDATE | RDW_ERASE | RDW_UPDATENOW: the label is erased and redrawn from scratch every frame (same as the
+        ; status line fade), so the new colour is on screen at once, not on the next mouse move.
+        DllCall("RedrawWindow", "Ptr", SettingsUnsavedCtrl.Hwnd, "Ptr", 0, "Ptr", 0, "UInt", 0x0105)
+    } catch {
+        return true
     }
+    if !done {
+        TabAnimVsync()    ; one frame per screen refresh
+    }
+    return done
 }
 
 MarkSettingsDirty(*) {
@@ -2332,10 +2359,15 @@ OpenSettingsGui(initialTab := 0) {
         StyleControlTheme(btnSave, UI_Dark_Mode)
        StyleControlTheme(btnQuit, UI_Dark_Mode)
         SettingsApplyBtn := btnApply
-        txtUnsaved := g.AddText("x" (btnStartX - 118) " y" (buttonsY + 7) " w110 Right +0x100 Hidden", "Unsaved changes")
+        txtUnsaved := g.AddText("x" (btnStartX - 118) " y" (buttonsY + 7) " w110 Right +0x100", "Unsaved changes")
         StyleControlTheme(txtUnsaved, UI_Dark_Mode, true)
         txtUnsaved.SetFont("s8 italic", "Segoe UI")
         SettingsUnsavedCtrl := txtUnsaved
+    ; [unsaved-sync] Controls built earlier in this function can fire Change events while the window is still being created; those marked the
+    ; text as fully shown (there was no text control yet). A fresh window starts clean: Apply is disabled, so the text must be invisible.
+    try UnsavedFadeBoost(false)
+    ufInit := UnsavedFadeState()
+    ufInit.on := false, ufInit.prog := 0.0, ufInit.tgt := 0.0
         resetStore := TabResetStore()
         resetStore.Clear()
         genUi := {hideTray: chkHideTray, startWin: chkStartWin, startMin: chkStartMin, share: chkShareNever, comp: edtCompGames
@@ -2366,6 +2398,7 @@ OpenSettingsGui(initialTab := 0) {
             SetGentleDim(MonitorGetPrimary(), chkPriGentle.Value),
             CommitBrowserTab(),
             NeverDim.SetShare(chkShareNever.Value),
+            CommitAutoUpdateCheck(),
             ZoneDimming.ApplyAndSave(),
             PanelZones.ApplyAndSave(),
             TaskbarDimming.ApplyAndSave(),
@@ -2573,7 +2606,7 @@ CloseSettingsGui(*) {
   PanelZones.DiscardDraft()
   TaskbarDimming.DiscardDraft()
     SettingsApplyBtn := ""
-   SetTimer(UnsavedFadeTick, 0)
+    try UnsavedFadeBoost(false)
     uf := UnsavedFadeState()
     uf.on := false, uf.prog := 0.0, uf.tgt := 0.0
     SettingsUnsavedCtrl := ""

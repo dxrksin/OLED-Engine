@@ -3884,6 +3884,20 @@ class PanelZones {
         }
         lv.ModifyCol(6, Max(20, usable - used))
         PanelZones._NoHScroll(lv)
+        PanelZones._LockHeader(lv)
+    }
+
+    ; [fixed-columns] HDS_NOSIZING on the table's header: the user cannot resize any column (the script still sets the widths itself)
+    static _LockHeader(lv) {
+        try {
+            hHdr := SendMessage(0x101F, 0, 0, lv.Hwnd)    ; LVM_GETHEADER
+            if hHdr {
+                st := DllCall("GetWindowLongW", "Ptr", hHdr, "Int", -16, "Int")
+                if !(st & 0x0800) {
+                    DllCall("SetWindowLongW", "Ptr", hHdr, "Int", -16, "Int", st | 0x0800)
+                }
+            }
+        }
     }
 
     static _NoHScroll(lv) {

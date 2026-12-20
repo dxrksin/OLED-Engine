@@ -14,6 +14,22 @@
 
 ; Called from OpenSettingsGui AFTER every other tab is built and the "extra room under the tab strip" padding loop has run
 ; (About is the one tab that must not get that padding). The caller still does tabs.UseTab() afterwards.
+; Remembers the "Check at startup" checkbox so Apply / Save & Close can write it (it used to save on click and never marked the window unsaved).
+AutoUpdateChkRef(ctl?) {
+    static ref := ""
+    if IsSet(ctl)
+        ref := ctl
+    return ref
+}
+
+CommitAutoUpdateCheck() {
+    global IniPath
+    ctl := AutoUpdateChkRef()
+    if !IsObject(ctl)
+        return
+    try IniWrite(ctl.Value ? 1 : 0, IniPath, "Updates", "AutoCheck")
+}
+
 BuildAboutTab(g, tabs, lay, aboutTabIdx, tabH) {
     global UI_Dark_Mode, APP_VERSION, IniPath, RING_LOG_MAX, DONATE_URL, BUGREPORT_URL, FEATUREREQ_URL, aboutLegendIcons
 
@@ -32,8 +48,9 @@ BuildAboutTab(g, tabs, lay, aboutTabIdx, tabH) {
     btnCheckUpd.OnEvent("Click", (*) => CheckForUpdates(false))
     chkAutoUpd := g.AddCheckbox("x" (lay.ix + lay.iw - 160 - 156) " y" (aboutY + 26) " w150 Checked" (IniRead(IniPath, "Updates", "AutoCheck", "0") = "1"), "Check at startup")
     StyleControlTheme(chkAutoUpd, UI_Dark_Mode)
-    RegisterTip(chkAutoUpd, "Quietly checks GitHub for a newer version about 30 seconds after OLED Engine starts, and shows a tray notice if one exists. Saved instantly.")
-    chkAutoUpd.OnEvent("Click", (ctl, *) => IniWrite(ctl.Value ? 1 : 0, IniPath, "Updates", "AutoCheck"))
+    RegisterTip(chkAutoUpd, "Quietly checks GitHub for a newer version about 30 seconds after OLED Engine starts, and shows a tray notice if one exists. Takes effect with Apply.")
+    chkAutoUpd.OnEvent("Click", MarkSettingsDirty)    ; saved with Apply / Save & Close (see CommitAutoUpdateCheck), not instantly
+    AutoUpdateChkRef(chkAutoUpd)
     updX := lay.ix + 292
     updW := Max(80, lay.ix + lay.iw - updX)
     txtUpdStatus := g.AddText("x" updX " y" (aboutY + 54) " w" updW " h20 +Right", "")

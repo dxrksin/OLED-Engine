@@ -23,44 +23,40 @@ BuildGeneralTab(g, tabs, lay, iconsTabIdx) {
     chkDarkMode := g.AddCheckbox("x42 y68 w110 Checked" UI_Dark_Mode, "Dark Mode")
     StyleControlTheme(chkDarkMode, UI_Dark_Mode)
     chkDarkMode.OnEvent("Click", (*) => ToggleDarkModeLive(chkDarkMode.Value))
-    btnCustomColor := g.AddButton("x156 y65 w100 h26", "Custom Color")
-    btnEyedropper  := g.AddButton("x260 y65 w88 h26", "Eyedropper")
-    btnAccent      := g.AddButton("x352 y65 w62 h26", "Accent")
-    btnResetColor  := g.AddButton("x418 y65 w52 h26", "Reset")
-            ddlW := 160
-    ddlBackdrop    := g.AddDropDownList("x" Max(478, lay.ir - ddlW) " y66 w" ddlW " Choose" BackdropIndex(), ["Backdrop: None", "Backdrop: Mica", "Backdrop: Mica Alt", "Backdrop: Acrylic"])
-    colorNow := ((UI_Custom_Color != "") ? ("#" UI_Custom_Color) : "Default") " / " ((UI_Accent_Mode = "custom" && UI_Accent_Color != "") ? ("#" UI_Accent_Color) : "Windows")
+    ddlW := 160
+    ddX  := Max(478, lay.ir - ddlW)
+    tbW  := Max(70, Min(110, (ddX - 8 - 156 - 2 * 6) // 3))    ; three equal buttons that fit between the toggle and the dropdown
+    btnBgColor     := g.AddButton("x156 y65 w" tbW " h26", "Background")
+    btnAccent      := g.AddButton("x" (156 + (tbW + 6)) " y65 w" tbW " h26", "Accent")
+    btnResetColor  := g.AddButton("x" (156 + 2 * (tbW + 6)) " y65 w" tbW " h26", "Reset Colors")
+    ddlBackdrop    := g.AddDropDownList("x" ddX " y66 w" ddlW " Choose" BackdropIndex(), ["Backdrop: None", "Backdrop: Mica", "Backdrop: Mica Alt", "Backdrop: Acrylic"])
     StyleControlTheme(ddlBackdrop, UI_Dark_Mode)
     if !BackdropSupported() {
         ddlBackdrop.Enabled := false
     }
-    StyleControlTheme(btnCustomColor, UI_Dark_Mode)
-    StyleControlTheme(btnEyedropper, UI_Dark_Mode)
+    StyleControlTheme(btnBgColor, UI_Dark_Mode)
     StyleControlTheme(btnAccent, UI_Dark_Mode)
     StyleControlTheme(btnResetColor, UI_Dark_Mode)
     if ThemeBackdropActive {
-    chkDarkMode.Enabled    := false
-    btnCustomColor.Enabled := false
-    btnEyedropper.Enabled  := false
+        chkDarkMode.Enabled := false
+        btnBgColor.Enabled  := false
     }
     ddlBackdrop.OnEvent("Change", (*) => OnBackdropDropdownChange(ddlBackdrop))
-    btnCustomColor.OnEvent("Click", (*) => PickCustomUiColor())
-    btnEyedropper.OnEvent("Click", (*) => StartColorEyedropper())
-    btnAccent.OnEvent("Click", (*) => ShowAccentMenu(btnAccent))
-    btnResetColor.OnEvent("Click", (*) => ApplyCustomUiColor(""))
-    RegisterTip(btnCustomColor, "Opens the Windows color picker. Your color becomes the background; inputs, dropdowns and text adapt to stay readable. Not used while a backdrop is on. Now: " colorNow)
-    RegisterTip(btnEyedropper, "Sample any pixel color on your screen as the background. Left-click to pick, Right-click or Esc to cancel.")
-    RegisterTip(btnAccent, "Choose the accent color (sliders, checkboxes, selected tab): follow Windows, or pick your own.")
-    RegisterTip(btnResetColor, "Goes back to the plain Dark or Light theme.")
+    btnBgColor.OnEvent("Click", (*) => ShowColorPopup("bg", btnBgColor))
+    btnAccent.OnEvent("Click", (*) => ShowColorPopup("accent", btnAccent))
+    btnResetColor.OnEvent("Click", (*) => ResetUiColors())
+    RegisterTip(btnBgColor, "Pick the window background: ready-made colors, any color from your screen (eyedropper), or the full Windows color picker. Inputs, dropdowns and text adapt to stay readable. Not used while a backdrop is on.")
+    RegisterTip(btnAccent, "Pick the accent color (switches, sliders, selected tab): ready-made colors, any color from your screen (eyedropper), the full Windows color picker, or follow Windows.")
+    RegisterTip(btnResetColor, "Goes back to the plain Dark / Light background and the Windows accent color.")
                     RegisterTip(ddlBackdrop, BackdropSupported()
         ? "EXPERIMENTAL. Window material behind the menu / Settings UI. On some systems text may not display. If that happens, hold Shift while launching the app or use the tray item 'Reset Window Style'. While a backdrop is on, the window stays in Dark mode and the custom background color is off (the accent color still works)."
         : "Needs Windows 11 version 22H2 (build 22621) or newer.")
 
     AddSectionBox(g, lay.bx, 112, lay.bw, 56, "Startup", UI_Dark_Mode)
-    stW1 := Round(lay.iw * 0.27)
-    stW2 := Round(lay.iw * 0.23)
-    stW3 := Round(lay.iw * 0.27)
-    stW4 := lay.iw - stW1 - stW2 - stW3
+    stW1 := lay.iw // 4
+    stW2 := stW1
+    stW3 := stW1
+    stW4 := lay.iw - 3 * stW1
     chkStartWin := g.AddCheckbox("x" lay.ix " y136 w" stW1 " Checked" (Start_With_Windows || IsStartupRegistryEnabled()), "Start with Windows")
     StyleControlTheme(chkStartWin, UI_Dark_Mode)
     RegisterTip(chkStartWin, "Automatically runs OLED Engine when you sign in to Windows.")
@@ -81,10 +77,27 @@ BuildGeneralTab(g, tabs, lay, iconsTabIdx) {
     RegisterTip(chkHideTray, "Hides the OLED Engine tray icon. Open Settings with the Open Settings hotkey (Hotkeys tab, default Left Ctrl+Left Alt+S). The icon is only hidden while that hotkey is registered.")
     chkHideTray.OnEvent("Click", MarkSettingsDirty)
 
+    ; Even spacing: every toggle gets the width of its own text, the leftover room is split into equal gaps, and the last one ends at the right edge.
+    startChecks := [chkStartWin, chkStartMin, chkRunAdmin, chkHideTray]
+    startWidths := [], startTotal := 0
+    for c in startChecks {
+        w := GeneralToggleWidth(c)
+        startWidths.Push(w)
+        startTotal += w
+    }
+    startGap := Max(0, (lay.iw - startTotal) // 3)
+    startX := lay.ix
+    for i, c in startChecks {
+        c.Move(startX, , startWidths[i])
+        startX += startWidths[i] + startGap
+    }
+
     AddSectionBox(g, lay.bx, 174, lay.bw, 144, "Tray Menu Items", UI_Dark_Mode)
     lvColors := (UI_Dark_Mode ? "cFFFFFF" : "c000000") " Background" Format("{:06X}", ThemeSurfaceRgb)
-    trayBtnX := lay.ir - 110
-    lvTray := g.AddListView("x42 y196 w" (trayBtnX - 10 - 42) " h112 -Multi -HScroll NoSortHdr Grid " lvColors, ["State", "Tray Item"])
+    trayBtnX := lay.ix                            ; left column (labels / buttons), shared by every box from Tray Menu Items to Never Dim Apps
+    listX := lay.ix + 110 + 10                    ; the wide column: tray list and every text box start here
+    leftW := lay.ir - listX                       ; ...and share this width
+    lvTray := g.AddListView("x" listX " y196 w" leftW " h112 -Multi -HScroll NoSortHdr Grid " lvColors, ["State", "Tray Item"])
     StyleControlTheme(lvTray, UI_Dark_Mode)
 
     btnTrayUp     := g.AddButton("x" trayBtnX " y196 w110 h25", "Move Up")
@@ -151,25 +164,31 @@ BuildGeneralTab(g, tabs, lay, iconsTabIdx) {
    boxCompGames := AddSectionBox(g, lay.bx, 324, lay.bw, 86, "Competitive Games (.exe)", UI_Dark_Mode)
     tipCompGames := "Executable names treated as Competitive Games for longer idle delays, automatic SDR switching, and automatically disabling debug logging at startup (if you re-enable debug logging manually, it stays on for that session)."
     RegisterGroupTitleTip(boxCompGames, 180, tipCompGames)
-    edtCompGames := g.AddEdit("x42 y346 w" lay.iw " h54 Multi", Comp_Games_List)
+    edtCompGames := g.AddEdit("x" listX " y346 w" leftW " h54 Multi", Comp_Games_List)
+    tCompLbl := g.AddText("x" trayBtnX " y346 w110 h18 +0x200", "Games")
+    btnPickComp := g.AddButton("x" trayBtnX " y368 w110 h25", "Running")
+    StyleControlTheme(tCompLbl, UI_Dark_Mode)
+    StyleControlTheme(btnPickComp, UI_Dark_Mode)
+    RegisterTip(btnPickComp, "Pick a running app and add it to the Competitive Games list (the same running-process list as in App Automation).")
+    btnPickComp.OnEvent("Click", (*) => OpenProcessPicker("GeneralCompGames", (exe) => GeneralAppendExe(edtCompGames, exe)))
     StyleControlTheme(edtCompGames, UI_Dark_Mode)
     RegisterTip(edtCompGames, "Comma-separated .exe names treated as Competitive Games for longer idle timers, automatic SDR switching, and automatically disabling debug logging at startup.")
     edtCompGames.OnEvent("Change", MarkSettingsDirty)
 
     AddSectionBox(g, lay.bx, 540, lay.bw, 92, "Never Dim Apps (.exe)", UI_Dark_Mode)
-    edtExcludedProcs := g.AddEdit("x42 y562 w" (lay.iw - 98) " h34 Multi", Excluded_Processes_List)
+    edtExcludedProcs := g.AddEdit("x" listX " y562 w" leftW " h34 Multi", Excluded_Processes_List)
     StyleControlTheme(edtExcludedProcs, UI_Dark_Mode)
     RegisterTip(edtExcludedProcs, "Comma-separated .exe names (e.g. obs64.exe, Zoom.exe). Add :F :M :W :B :N after a name to limit when it counts (F=Fullscreen, M=Maximized, W=Windowed, B=Background, N=Minimized/tray), e.g. game.exe:F. Use :- to switch a rule off. Use the Choose button for a visual picker.")
     edtExcludedProcs.OnEvent("Change", MarkSettingsDirty)
-    btnNeverDimPick := g.AddButton("x" (lay.ir - 90) " y562 w90 h30", "Choose...")
+    btnNeverDimPick := g.AddButton("x" trayBtnX " y562 w110 h25", "Choose")
     StyleControlTheme(btnNeverDimPick, UI_Dark_Mode)
     RegisterTip(btnNeverDimPick, "Pick running apps and choose when each one keeps the screen from dimming.")
     btnNeverDimPick.OnEvent("Click", (*) => NeverDim.Open(edtExcludedProcs))
-    btnNeverDimReset := g.AddButton("x" (lay.ir - 90) " y596 w90 h30", "Reset")
+    btnNeverDimReset := g.AddButton("x" trayBtnX " y600 w110 h25", "Reset")
     StyleControlTheme(btnNeverDimReset, UI_Dark_Mode)
     RegisterTip(btnNeverDimReset, "Clears the whole Never Dim Apps list. Nothing is saved until you press Apply / Save.")
     btnNeverDimReset.OnEvent("Click", (*) => (edtExcludedProcs.Value := "", MarkSettingsDirty()))
-    chkShareNever := g.AddCheckbox("x42 y600 w" (lay.iw - 98) " h24 Checked" Never_Dim_On_Share, "Never dim during screen share / live stream")
+    chkShareNever := g.AddCheckbox("x" listX " y601 w" leftW " h24 Checked" Never_Dim_On_Share, "Never dim during screen share / live stream")
     StyleControlTheme(chkShareNever, UI_Dark_Mode)
     RegisterTip(chkShareNever, "When a call app (Discord, Root, Teams, Zoom, ...) goes fullscreen, or any app is sharing your screen or live streaming, the screens stay awake so the share never goes black. Live Status shows which app. Takes effect with Apply.")
     chkShareNever.OnEvent("Click", MarkSettingsDirty)
@@ -180,10 +199,18 @@ BuildGeneralTab(g, tabs, lay, iconsTabIdx) {
         . "Browsers: for streaming in a tab (YouTube, Netflix...). Playing media counts as a movie; paused while fullscreen or maximized uses the 'Paused' delay.`n`n"
         . "Add the .exe name of any player or browser that is missing. Leave a box blank to use the built-in list."
     RegisterGroupTitleTip(boxMediaBrowsers, 250, tipMediaBrowsers)
-    tMediaLbl := g.AddText("x42 y442 w70 +0x100", "Players")
-    edtMediaPlayers := g.AddEdit("x116 y438 w" (lay.iw - 74) " h42 Multi", GetMediaPlayersListText())
-    tBrowserLbl := g.AddText("x42 y490 w70 +0x100", "Browsers")
-    edtBrowsers := g.AddEdit("x116 y486 w" (lay.iw - 74) " h44 Multi", GetBrowsersListText())
+    edtMediaPlayers := g.AddEdit("x" listX " y438 w" leftW " h42 Multi", GetMediaPlayersListText())
+    tMediaLbl := g.AddText("x" trayBtnX " y438 w110 h18 +0x200", "Players")
+    btnPickPlayer := g.AddButton("x" trayBtnX " y458 w110 h22", "Running")
+    StyleControlTheme(btnPickPlayer, UI_Dark_Mode)
+    RegisterTip(btnPickPlayer, "Pick a running app and add it to the Players list (the same running-process list as in App Automation).")
+    btnPickPlayer.OnEvent("Click", (*) => OpenProcessPicker("GeneralPlayers", (exe) => GeneralAppendExe(edtMediaPlayers, exe)))
+    edtBrowsers := g.AddEdit("x" listX " y486 w" leftW " h42 Multi", GetBrowsersListText())
+    tBrowserLbl := g.AddText("x" trayBtnX " y486 w110 h18 +0x200", "Browsers")
+    btnPickBrowser := g.AddButton("x" trayBtnX " y506 w110 h22", "Running")
+    StyleControlTheme(btnPickBrowser, UI_Dark_Mode)
+    RegisterTip(btnPickBrowser, "Pick a running app and add it to the Browsers list (the same running-process list as in App Automation).")
+    btnPickBrowser.OnEvent("Click", (*) => OpenProcessPicker("GeneralBrowsers", (exe) => GeneralAppendExe(edtBrowsers, exe)))
     for c in [tMediaLbl, edtMediaPlayers, tBrowserLbl, edtBrowsers] {
         StyleControlTheme(c, UI_Dark_Mode)
     }
@@ -219,6 +246,40 @@ BuildGeneralTab(g, tabs, lay, iconsTabIdx) {
     return {chkDarkMode: chkDarkMode, chkHideTray: chkHideTray, chkShareNever: chkShareNever
         , chkStartMin: chkStartMin, chkStartWin: chkStartWin, edtBrowsers: edtBrowsers
         , edtCompGames: edtCompGames, edtExcludedProcs: edtExcludedProcs, edtMediaPlayers: edtMediaPlayers}
+}
+
+; Adds one .exe name to a comma-separated list box (skips names that are already in it) and marks the settings as changed.
+GeneralAppendExe(edt, exe) {
+    exe := Trim(exe)
+    if (exe = "") {
+        return
+    }
+    cur := Trim(edt.Value, " `t`r`n,")
+    for item in StrSplit(cur, [",", "`n"], " `t`r") {
+        if (StrLower(item) = StrLower(exe)) {
+            return
+        }
+    }
+    edt.Value := (cur = "") ? exe : (cur ", " exe)
+    MarkSettingsDirty()
+}
+
+; Width a toggle needs: switch + gap + its text, in GUI units (works for both +DPIScale and -DPIScale windows).
+GeneralToggleWidth(chk) {
+    chk.Move(, , 100)
+    rc := Buffer(16, 0)
+    DllCall("GetClientRect", "Ptr", chk.Hwnd, "Ptr", rc)
+    scale := Max(0.1, NumGet(rc, 8, "Int") / 100)
+    hdc := DllCall("GetDC", "Ptr", chk.Hwnd, "Ptr")
+    hFont := SendMessage(0x31, 0, 0, chk)
+    oldFont := hFont ? DllCall("SelectObject", "Ptr", hdc, "Ptr", hFont, "Ptr") : 0
+    sz := Buffer(8, 0)
+    DllCall("GetTextExtentPoint32W", "Ptr", hdc, "Str", chk.Text, "Int", StrLen(chk.Text), "Ptr", sz)
+    if oldFont {
+        DllCall("SelectObject", "Ptr", hdc, "Ptr", oldFont)
+    }
+    DllCall("ReleaseDC", "Ptr", chk.Hwnd, "Ptr", hdc)
+    return Ceil(NumGet(sz, 0, "Int") / scale) + 46    ; ~40 for the switch and the gap to the text, +6 so nothing gets clipped
 }
 
 ; ------------------------------------------------------------------------------
