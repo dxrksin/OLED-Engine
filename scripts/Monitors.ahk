@@ -10,7 +10,7 @@
 ;   IsPointOnExtraMonitor, OnDisplayOrPowerChange, HandleDisplayOrPowerChange,
 ;   BuildPrimaryMonitorTab (the Monitor 1 settings tab layout),
 ;   Live Status box on the Monitor tabs: GetLiveStatusSnapshot, LiveStatusSep, LiveCap, LiveAppName, LiveWhy,
-;   GetLiveStatusParts, GetLiveStatusLines, SetLiveText, StepLiveFade, AddLiveStatusBox, ApplyLiveStatusLines,
+;   GetLiveStatusParts, GetLiveStatusLines, SetLiveText, StepLiveFade, AddLiveStatusBox, ApplyLiveStatusLines, ApplyLiveBar, LiveBarTick,
 ;   GetSnapExePath, GetExeIconHandle, AnyMonitorAutoEnabled, LiveStatusOffLines, StartLiveStatusTimer,
 ;   StopLiveStatusTimer, SyncLiveStatusBoxes
 ; Settings-window UI moved here from OLED_Engine.ahk (unchanged): GentleTip
@@ -567,7 +567,7 @@ BuildPrimaryMonitorTab(g, tabs, lay, priIdx, priHdrInfo, liveHdr) {
             btnResetPri.Move(rstX + ox, 358 + oy)
         }
         DllCall("SendMessage", "Ptr", g.Hwnd, "UInt", 0x000B, "Ptr", 1, "Ptr", 0)
-        DllCall("RedrawWindow", "Ptr", g.Hwnd, "Ptr", 0, "Ptr", 0, "UInt", 0x0085)
+        DllCall("RedrawWindow", "Ptr", g.Hwnd, "Ptr", 0, "Ptr", 0, "UInt", 0x0485)
         MarkSettingsDirty()
     }
 
@@ -679,10 +679,10 @@ LiveWhy(s) {
 
 ; [live-grid] Returns the Live Status parts for one monitor as an object: now (activity + app), after (the idle delay or why it never dims),
 ; state, countdown (seconds to the next dim, -1 for none) and icon (exe path of the app named in "now", "" for none).
-GetLiveStatusParts(monIdx, isPrimary) {
+GetLiveStatusPartsFull(monIdx, isPrimary) {
     global Primary_Auto_Enabled, isAutomationPaused, isManualBlackoutOn, isManualPrimaryDimOn, isAutoPrimaryDimmed, Debug_Log_Enabled
     global manualExtraMonSet, isManualExtraDimOn, extraMonDimmedSet, lastPrimaryActiveTick, lastExtraActiveTick, extraMonLastActiveTick
-    global primaryPreDimAlpha, extraMonPreDimSet, Never_Dim_On_Share
+    global primaryPreDimAlpha, extraMonPreDimSet, Never_Dim_On_Share, LIVE_COUNTDOWN_HOLD_MS
 
     ; Each monitor reports ITS OWN top window (never Monitor 1's / the foreground app's)
     info := GetMonitorContextInfo(monIdx)
@@ -761,14 +761,54 @@ GetLiveStatusParts(monIdx, isPrimary) {
     } else {
         state := (isManualExtraDimOn || manualExtraMonSet.Has(monIdx)) ? "Dimmed (manual)" : (extraMonDimmedSet.Has(monIdx) ? "Dimmed (idle)" : (extraMonPreDimSet.Has(monIdx) ? "Gentle dim" : "Active"))
     }
-    ; Live countdown (only computed while Settings is open: this function is only called by the Live Status boxes)
-    countdown := -1    ; seconds left, or -1 when there is no countdown; the box draws the number in its own control so it can turn red
-    if ((state = "Active" || state = "Gentle dim") && autoOn && alpha > 0 && ctx != "movie_playing" && !streamAwake && sec > 0) {
+    ; [glide-smooth] only says WHETHER a countdown applies; the countdown itself is worked out fresh on every call by LiveCountdownParts
+    cdOk := ((state = "Active" || state = "Gentle dim") && autoOn && alpha > 0 && ctx != "movie_playing" && !streamAwake && sec > 0)
+    return { now: nowTxt, after: delayTxt, state: state, cdOk: cdOk, sec: sec, icon: iconPath }
+}
+
+; [glide-smooth] The countdown number and the bar fraction: cheap arithmetic on the last-activity ticks, no window or media scans.
+; (Same maths as before, moved out of GetLiveStatusPartsFull.)
+LiveCountdownParts(monIdx, isPrimary, cdOk, sec) {
+    global lastPrimaryActiveTick, lastExtraActiveTick, extraMonLastActiveTick, LIVE_COUNTDOWN_HOLD_MS
+    countdown := -1    ; seconds left, or -1 when there is no countdown
+    frac := -1         ; share of the delay still left (1 = just active, 0 = dims now), -1 when there is no countdown; drives the bar
+    total := 0         ; the delay in seconds that share belongs to
+    held := false      ; [live-hold] true while input happened within the last LIVE_COUNTDOWN_HOLD_MS
+    if cdOk {
         lastTick := isPrimary ? lastPrimaryActiveTick : (extraMonLastActiveTick.Has(monIdx) ? extraMonLastActiveTick[monIdx] : lastExtraActiveTick)
-        remaining := Max(0, Ceil(sec - (A_TickCount - lastTick) / 1000))
-        countdown := remaining
+        elapsedMs := A_TickCount - lastTick
+        if (elapsedMs < LIVE_COUNTDOWN_HOLD_MS) {
+            elapsedMs := 0
+            held := true
+        }
+        countdown := Max(0, Ceil(sec - elapsedMs / 1000))
+        frac := Min(1.0, Max(0.0, (sec - elapsedMs / 1000) / sec))
+        total := sec
     }
-    return { now: nowTxt, after: delayTxt, state: state, countdown: countdown, icon: iconPath }
+    return {countdown: countdown, frac: frac, total: total, held: held}
+}
+
+; [glide-smooth] The Live Status box asked for everything (window scan, media check, app icon, never-dim check) every 100 ms.
+; The text parts are now worked out at most every 400 ms per monitor; the countdown and bar stay exact because they are cheap.
+GetLiveStatusParts(monIdx, isPrimary, cachedOnly := false) {
+    static cache := Map()
+    now := A_TickCount
+    base := ""
+    if cache.Has(monIdx) {
+        c := cache[monIdx]
+        if ((cachedOnly || now - c.tick < 400) && c.primary = !!isPrimary) {
+            base := c.base
+        }
+    }
+    if !IsObject(base) {
+        if cachedOnly {    ; [live-instant] nothing cached yet: the next timer tick fills it
+            return ""
+        }
+        base := GetLiveStatusPartsFull(monIdx, isPrimary)
+        cache[monIdx] := {tick: now, primary: !!isPrimary, base: base}
+    }
+    cd := LiveCountdownParts(monIdx, isPrimary, base.cdOk, base.sec)
+    return { now: base.now, after: base.after, state: base.state, countdown: cd.countdown, frac: cd.frac, total: cd.total, held: cd.held, icon: base.icon }
 }
 
 ; Old two-line form of the same information (kept for anything else that still asks for it, e.g. diagnostics)
@@ -781,11 +821,11 @@ GetLiveStatusLines(monIdx, isPrimary) {
 ; [live-fade] Changes a Live Status text. When the text really changes, the new text eases in from the background colour
 ; (OnCtlColor reads LiveFadeMap) instead of snapping. Not used for the first fill, for the off-mode message or for the countdown.
 SetLiveText(ctrl, txt, fade := true) {
-    global LiveFadeMap, LiveFadeStart, LIVE_FADE_MS, LIVE_FADE_START
+    global LiveFadeMap, LiveFadeStart, LIVE_FADE_MS, LIVE_FADE_START, LiveNoFade
     if (ctrl.Text = txt) {
         return
     }
-    if (fade && LIVE_FADE_MS > 0 && ctrl.Text != "" && txt != "") {
+    if (fade && !LiveNoFade && LIVE_FADE_MS > 0 && ctrl.Text != "" && txt != "") {
         LiveFadeMap[ctrl.Hwnd] := LIVE_FADE_START    ; set before the text changes, so the repaint already uses the starting colour
         LiveFadeStart[ctrl.Hwnd] := A_TickCount
         ctrl.Text := txt
@@ -823,14 +863,15 @@ StepLiveFade() {
 }
 
 AddLiveStatusBox(g, darkMode, monIdx, isPrimary, tabIdx) {
-    global SettingsLayout, LiveStatusRefs, LiveMutedMap
+    global SettingsLayout, LiveStatusRefs, LiveMutedMap, ThemeAccentRgb
     lay := SettingsLayout
-    box := AddSectionBox(g, lay.bx, 538, lay.bw, 78, "Live Status", darkMode)
+    box := AddSectionBox(g, lay.bx, 538, lay.bw, 90, "Live Status", darkMode)
     RegisterGroupTitleTip(box, 110, "What OLED Engine is doing for this monitor right now, refreshed every second.`n`n"
         . "Now: the activity it detects (Desktop, Video playing / paused, Game, Competitive game), with the app and its icon. While Settings is open it looks at the app behind this window.`n"
         . "Dims after: the idle time that applies to that activity (or why it never dims).`n"
         . "State: Active, Gentle dim (the heads-up before a full dim), Dimmed (idle or manual), Blackout, or why dimming is paused.`n"
-        . "Dims in: the live countdown to the next dim, shown in red for the last 3 seconds.")
+        . "Dims in: the live countdown to the next dim, shown in red for the last 3 seconds.`n`n"
+        . "The bar under the grid drains with that countdown: accent colour normally, amber during a gentle dim, red for the last 3 seconds.")
     ; [live-grid] Two aligned columns. Left: Now / State. Right: Dims after / Dims in. Labels are muted, values are normal text.
     leftW  := Round(lay.iw * 0.6)
     lblW   := 44                      ; width of the "Now" / "State" label column
@@ -855,9 +896,13 @@ AddLiveStatusBox(g, darkMode, monIdx, isPrimary, tabIdx) {
     }
     ; [live-icon] small app icon in front of the Now text (SS_ICON static; the icon itself is set with STM_SETIMAGE)
     pic := g.AddText("x" lvx " y563 w16 h16 +0x3 Hidden", "")
+    ; [live-bar] countdown bar: one empty text control that LiveBarTick paints itself (anti-aliased, double-buffered)
+    bar := g.AddText("x" lay.ix " y612 w" lay.iw " h6 +0x100", "")
+    RegisterTip(bar, "Drains from right to left until this monitor dims.")
     ref := { t1: t1, t2: t2, t3: t3, t4: t4, lblNow: lblNow, lblState: lblState, lblAfter: lblAfter, lblIn: lblIn, pic: pic,
              picShown: false, iconPath: "", iconW: 20, ix: lay.ix, fullW: lay.iw, lvx: lvx, lvW: lvW,
-             t3shown: false, offMode: false, mon: monIdx, primary: isPrimary, tab: tabIdx }
+             t3shown: false, offMode: false, mon: monIdx, primary: isPrimary, tab: tabIdx,
+             bar: bar, bpw: 0, bph: 0, bf0: -1, bt0: 0, bsec: 0, bshow: 0.0, bcol: ThemeAccentRgb, bcolTgt: ThemeAccentRgb, btrack: -1, bdrawn: false, blast: 0, bhold: false, bcatch: false }
     LiveStatusRefs.Push(ref)
     try {
         lines := AnyMonitorAutoEnabled() ? GetLiveStatusParts(monIdx, isPrimary) : LiveStatusOffLines()
@@ -872,12 +917,13 @@ ApplyLiveStatusLines(ref, lines) {
     if (lines is Array) {
         if !ref.offMode {
             ref.offMode := true
-            for c in [ref.lblNow, ref.lblState, ref.lblAfter, ref.lblIn, ref.t3, ref.t4, ref.pic] {
+            for c in [ref.lblNow, ref.lblState, ref.lblAfter, ref.lblIn, ref.t3, ref.t4, ref.pic, ref.bar] {
                 c.Visible := false
             }
             ref.picShown := false
             ref.iconPath := ""
             ref.t3shown := false
+            ref.bdrawn := false
             LiveCountdownRedMap[ref.t3.Hwnd] := false
             ref.t1.Move(ref.ix, , ref.fullW)
             ref.t2.Move(ref.ix, , ref.fullW)
@@ -888,7 +934,7 @@ ApplyLiveStatusLines(ref, lines) {
     }
     if ref.offMode {
         ref.offMode := false
-        for c in [ref.lblNow, ref.lblState, ref.lblAfter, ref.t4] {
+        for c in [ref.lblNow, ref.lblState, ref.lblAfter, ref.t4, ref.bar] {
             c.Visible := true
         }
         ref.t1.Move(ref.lvx, , ref.lvW)
@@ -932,6 +978,205 @@ ApplyLiveStatusLines(ref, lines) {
         ref.t3.Visible := false
         ref.t3shown := false
     }
+    ApplyLiveBar(ref, lines)
+}
+
+; [live-bar] Takes the newest numbers for the bar. LiveBarTick (every ~16 ms) does the drawing and extrapolates between updates,
+; so the bar stays smooth however often the Live Status text refreshes.
+; Colour: red at 3 s or less (same rule as the number), amber while a gentle dim is under way, otherwise the accent colour.
+ApplyLiveBar(ref, lines) {
+    global ThemeAccentRgb
+    if (lines.countdown >= 0 && lines.frac >= 0 && lines.total > 0) {
+        ref.bf0 := lines.frac
+        ref.bt0 := A_TickCount
+        ref.bsec := lines.total
+        if (ref.bhold && !lines.held) {
+            ref.bcatch := true    ; [live-hold] the hold just ended: ease down the last fraction of a second instead of snapping
+        }
+        ref.bhold := lines.held
+    } else {
+        ref.bf0 := -1
+        ref.bhold := false
+    }
+    if (lines.countdown >= 0 && lines.countdown <= 3) {
+        ref.bcolTgt := 0xFF4D4F
+    } else if (lines.state = "Gentle dim") {
+        ref.bcolTgt := 0xF59E0B
+    } else {
+        ref.bcolTgt := ThemeAccentRgb
+    }
+}
+
+; Colour of the empty part of the bar: a soft step away from the window background
+LiveBarTrackRgb() {
+    global UI_Dark_Mode
+    return MixRgb(PaintBgRgb(), UI_Dark_Mode ? 0xFFFFFF : 0x000000, 0.15)
+}
+
+; Runs the bar timer only while a Live Status box can be seen (called from SyncLiveStatusBoxes / StopLiveStatusTimer)
+LiveBarTimer(on) {
+    static running := false
+    on := !!on
+    if (on = running) {
+        return
+    }
+    running := on
+    SetTimer(LiveBarTick, on ? 16 : 0)
+}
+
+LiveBarTick() {
+    static last := 0
+    global SettingsGui, SettingsTabsCtrl, LiveStatusRefs, LiveStatusFast
+    if !IsObject(SettingsGui) {
+        return
+    }
+    if !LiveStatusFast {
+        for ref in LiveStatusRefs {
+            ref.bdrawn := false    ; repaint from scratch when the box is visible again
+        }
+        last := 0
+        return
+    }
+    if IsWindowDragActive() {
+        last := 0
+        return
+    }
+    curTab := 0
+    try curTab := SettingsTabsCtrl.Value
+    now := A_TickCount
+    dt := last ? Min(100, now - last) : 16
+    last := now
+    for ref in LiveStatusRefs {
+        if (ref.tab != curTab) {
+            ref.bdrawn := false
+            continue
+        }
+        if ref.offMode {
+            continue
+        }
+        try LiveBarStep(ref, now, dt)
+    }
+}
+
+; One frame for one bar: where the fill should be right now, eased towards it, plus the eased colour. Draws only when something changed.
+LiveBarStep(ref, now, dt) {
+    tgt := 0.0
+    if (ref.bf0 >= 0 && ref.bsec > 0) {
+        tgt := ref.bhold ? ref.bf0 : Max(0.0, ref.bf0 - (now - ref.bt0) / 1000 / ref.bsec)    ; [live-hold] no extrapolated drain while input is recent
+    }
+    shown := ref.bshow
+    if (shown < tgt || shown - tgt > 0.04 || ref.bcatch) {    ; a refill (activity) or a sudden drop: ease; the normal slow drain follows the clock exactly
+        shown += (tgt - shown) * (1 - Exp(-dt / 70))
+        if (Abs(tgt - shown) < 0.0005) {
+            shown := tgt
+            ref.bcatch := false
+        }
+    } else {
+        shown := tgt
+    }
+    col := ref.bcol
+    if (col != ref.bcolTgt) {
+        nxt := MixRgb(col, ref.bcolTgt, 1 - Exp(-dt / 80))
+        col := (nxt = col) ? ref.bcolTgt : nxt
+    }
+    track := LiveBarTrackRgb()
+    if (ref.bdrawn && Abs(shown - ref.bshow) * (ref.bpw ? ref.bpw : 300) < 0.2 && col = ref.bcol && track = ref.btrack && now - ref.blast < 250) {
+        return
+    }
+    ref.bshow := shown
+    ref.bcol := col
+    ref.btrack := track
+    ref.bdrawn := true
+    ref.blast := now
+    LiveBarDraw(ref)
+}
+
+; Paints the bar into the control's own DC from an off-screen bitmap in one blit (no flicker, nothing to erase).
+; GDI+ gives smooth pill ends and sub-pixel fill width; without GDI+ it falls back to plain rectangles.
+LiveBarDraw(ref) {
+    hwnd := ref.bar.Hwnd
+    if !ref.bpw {
+        rc := Buffer(16, 0)
+        DllCall("GetClientRect", "Ptr", hwnd, "Ptr", rc)
+        ref.bpw := NumGet(rc, 8, "Int")
+        ref.bph := NumGet(rc, 12, "Int")
+    }
+    w := ref.bpw
+    h := ref.bph
+    if (w < 4 || h < 2) {
+        return
+    }
+    hdc := DllCall("GetDC", "Ptr", hwnd, "Ptr")
+    if !hdc {
+        return
+    }
+    hMem := DllCall("CreateCompatibleDC", "Ptr", hdc, "Ptr")
+    hBmp := DllCall("CreateCompatibleBitmap", "Ptr", hdc, "Int", w, "Int", h, "Ptr")
+    old := DllCall("SelectObject", "Ptr", hMem, "Ptr", hBmp, "Ptr")
+    bg := PaintBgRgb()
+    fillW := w * ref.bshow
+    if LiveBarGdip() {
+        gfx := 0
+        DllCall("gdiplus\GdipCreateFromHDC", "Ptr", hMem, "Ptr*", &gfx)
+        if gfx {
+            DllCall("gdiplus\GdipSetSmoothingMode", "Ptr", gfx, "Int", 4)    ; anti-aliased
+            DllCall("gdiplus\GdipGraphicsClear", "Ptr", gfx, "UInt", 0xFF000000 | bg)
+            LiveBarPill(gfx, w, h, 0xFF000000 | ref.btrack)
+            if (fillW >= 1) {
+                LiveBarPill(gfx, fillW, h, 0xFF000000 | ref.bcol)
+            }
+            DllCall("gdiplus\GdipDeleteGraphics", "Ptr", gfx)
+        }
+    } else {
+        rc := Buffer(16, 0)
+        for part in [[0, w, bg], [0, w, ref.btrack], [0, Round(fillW), ref.bcol]] {
+            NumPut("Int", part[1], "Int", 0, "Int", part[2], "Int", h, rc)
+            br := DllCall("CreateSolidBrush", "UInt", RgbToBgr(part[3]), "Ptr")
+            DllCall("FillRect", "Ptr", hMem, "Ptr", rc, "Ptr", br)
+            DllCall("DeleteObject", "Ptr", br)
+        }
+    }
+    DllCall("BitBlt", "Ptr", hdc, "Int", 0, "Int", 0, "Int", w, "Int", h, "Ptr", hMem, "Int", 0, "Int", 0, "UInt", 0x00CC0020)    ; SRCCOPY
+    DllCall("SelectObject", "Ptr", hMem, "Ptr", old)
+    DllCall("DeleteObject", "Ptr", hBmp)
+    DllCall("DeleteDC", "Ptr", hMem)
+    DllCall("ReleaseDC", "Ptr", hwnd, "Ptr", hdc)
+}
+
+; A pill (rounded on both ends, as high as it is) of the given width at the left edge
+LiveBarPill(gfx, w, h, argb) {
+    br := 0
+    DllCall("gdiplus\GdipCreateSolidFill", "UInt", argb, "Ptr*", &br)
+    if !br {
+        return
+    }
+    if (w <= h) {
+        DllCall("gdiplus\GdipFillEllipse", "Ptr", gfx, "Ptr", br, "Float", 0, "Float", 0, "Float", w, "Float", h)
+    } else {
+        path := 0
+        DllCall("gdiplus\GdipCreatePath", "Int", 0, "Ptr*", &path)
+        DllCall("gdiplus\GdipAddPathArc", "Ptr", path, "Float", 0, "Float", 0, "Float", h, "Float", h, "Float", 90, "Float", 180)
+        DllCall("gdiplus\GdipAddPathArc", "Ptr", path, "Float", w - h, "Float", 0, "Float", h, "Float", h, "Float", 270, "Float", 180)
+        DllCall("gdiplus\GdipClosePathFigure", "Ptr", path)
+        DllCall("gdiplus\GdipFillPath", "Ptr", gfx, "Ptr", br, "Ptr", path)
+        DllCall("gdiplus\GdipDeletePath", "Ptr", path)
+    }
+    DllCall("gdiplus\GdipDeleteBrush", "Ptr", br)
+}
+
+; Starts GDI+ once for the bar (own token, kept for the life of the script); False when it cannot start
+LiveBarGdip() {
+    static token := 0, tried := false
+    if !tried {
+        tried := true
+        DllCall("LoadLibrary", "Str", "gdiplus")
+        si := Buffer(24, 0)
+        NumPut("UInt", 1, si, 0)
+        if (DllCall("gdiplus\GdiplusStartup", "Ptr*", &token, "Ptr", si, "Ptr", 0) != 0) {
+            token := 0
+        }
+    }
+    return token != 0
 }
 ; [live-icon] Full path of the exe behind a foreground-window snapshot ("" when Windows will not tell, e.g. some elevated apps)
 GetSnapExePath(snap) {
@@ -1017,10 +1262,87 @@ StopLiveStatusTimer() {
     SetTimer(SyncLiveStatusBoxes, 0)
     LiveStatusPeriodMs := 0
     LiveStatusFast := false
+    LiveBarTimer(false)
+}
+
+; [live-instant] Keeps the cache of the Live Status boxes on the OTHER tabs fresh (about once a second), so a tab switch can fill its box at once.
+LiveStatusWarm(curTab) {
+    static last := 0
+    global LiveStatusRefs
+    now := A_TickCount
+    if (now - last < 1000) {
+        return
+    }
+    last := now
+    if !AnyMonitorAutoEnabled() {
+        return
+    }
+    for ref in LiveStatusRefs {
+        if (ref.tab = curTab) {
+            continue
+        }
+        try {
+            p := GetLiveStatusParts(ref.mon, ref.primary)
+            if (IsObject(p) && p.icon != "") {
+                GetExeIconHandle(p.icon)    ; first-time icon extraction happens here, not during a tab switch
+            }
+        }
+    }
+}
+
+; [live-instant] Called right after a tab switch: fills the Live Status box of the new tab from the cached text (cheap, no scans),
+; draws its bar once and starts the bar timer, so the line is there immediately instead of after the next timer tick.
+LiveStatusApplyNow() {
+    global SettingsGui, SettingsTabsCtrl, LiveStatusRefs, LiveStatusFast, LiveNoFade
+    try {
+        if (!IsObject(SettingsGui) || !IsObject(SettingsTabsCtrl) || LiveStatusRefs.Length = 0) {
+            return
+        }
+        curTab := SettingsTabsCtrl.Value
+        mine := []
+        for ref in LiveStatusRefs {
+            if (ref.tab = curTab) {
+                mine.Push(ref)
+            }
+        }
+        if (mine.Length = 0) {
+            return
+        }
+        LiveStatusFast := true
+        LiveBarTimer(true)
+        LiveNoFade := true
+        try {
+            if !AnyMonitorAutoEnabled() {
+                off := LiveStatusOffLines()
+                for ref in mine {
+                    try ApplyLiveStatusLines(ref, off)
+                }
+            } else {
+                for ref in mine {
+                    lines := GetLiveStatusParts(ref.mon, ref.primary, true)
+                    if !IsObject(lines) {
+                        lines := GetLiveStatusParts(ref.mon, ref.primary)    ; nothing cached yet: work it out once, right now
+                    }
+                    if IsObject(lines) {
+                        try ApplyLiveStatusLines(ref, lines)
+                        if !ref.offMode {
+                            ref.bdrawn := false
+                            try LiveBarStep(ref, A_TickCount, 16)
+                        }
+                    }
+                }
+            }
+        } finally {
+            LiveNoFade := false
+        }
+    }
 }
 
 SyncLiveStatusBoxes(*) {
     if IsWindowDragActive() {    ; [smooth-1]
+        return
+    }
+    if TabGlideActive() {    ; [glide-smooth] the tab pill is gliding: skip this tick
         return
     }
     global SettingsGui, SettingsTabsCtrl, LiveStatusRefs, LiveStatusFast, LiveStatusPeriodMs
@@ -1048,10 +1370,14 @@ SyncLiveStatusBoxes(*) {
         }
     }
     LiveStatusFast := (visible && onLiveTab)
+    LiveBarTimer(LiveStatusFast)
     wantMs := !visible ? LIVE_STATUS_IDLE_MS : (onLiveTab ? (WinActive("ahk_id " SettingsGui.Hwnd) ? LIVE_STATUS_FAST_MS : LIVE_STATUS_BG_MS) : LIVE_STATUS_TAB_MS)
     if (wantMs != LiveStatusPeriodMs) {
         LiveStatusPeriodMs := wantMs
         SetTimer(SyncLiveStatusBoxes, wantMs)
+    }
+    if visible {
+        LiveStatusWarm(curTab)    ; [live-instant]
     }
     if (!visible || !onLiveTab) {
         return

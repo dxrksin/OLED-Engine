@@ -1,4 +1,4 @@
-#Requires AutoHotkey v2.0
+﻿#Requires AutoHotkey v2.0
 
 ; ==============================================================================
 ; GAME & G-SYNC AUTOMATION MODULE (AHK v2) - OLED Engine Integrated
@@ -17,6 +17,13 @@ global IsManualTestMode      := false
 global ActiveTriggerGame     := ""
 global LastAppliedGsyncState := "ON" ; "OFF" or "ON"
 global LiveGsyncState        := "Unknown" ; "Enabled", "Disabled", "Unsupported", or "Unknown"
+global GsyncStateKnown       := false     ; [gsync-fix] true once the state is CONFIRMED (a profile import succeeded, or a saved state was read)
+global GaReopenNote            := ""        ; "Reopened: " / "Not reopened: " (shown for a minute)
+global GaReopenNoteUntil       := 0
+global GsyncFailReason        := ""        ; short text shown under the status when a switch failed
+global GsyncApplyFailed      := false     ; [gsync-fix] true when the last profile import did not work
+global GaNvpiPopupSeen       := false
+global NvpiPid               := 0
 global PendingAction         := ""   ; "", "OFF", or "ON"
 global PendingTriggerName    := ""
 global ActionDeadline        := 0
@@ -66,56 +73,55 @@ InitGameAutomation(TargetGui, TabControl, TabName := "Automation") {
     }
 
     ; --- Master Enable, G-Sync Toggle & Live Status ---
-    AutoUI["ChkEnabled"] := TargetGui.AddCheckbox("x28 y44 w220 h22 Checked" DraftCfg["Enabled"], "Enable Game Automation")
+    AutoUI["ChkEnabled"] := TargetGui.AddCheckbox("x28 y43 w206 h22 Checked" DraftCfg["Enabled"], "Enable Game Automation")
     AutoUI["ChkEnabled"].OnEvent("Click", OnToggleAutomation)
     GaStyle(AutoUI["ChkEnabled"], dark)
     GaTip(AutoUI["ChkEnabled"], "Master toggle for per-game app close/reopen and optional G-Sync profile switching when trigger games run.")
 
-    AutoUI["ChkGsync"] := TargetGui.AddCheckbox("x28 y68 w220 h22 Checked" DraftCfg["GsyncEnabled"], "Enable G-Sync Automation")
+    AutoUI["ChkGsync"] := TargetGui.AddCheckbox("x28 y69 w206 h22 Checked" DraftCfg["GsyncEnabled"], "Enable G-Sync Automation")
     AutoUI["ChkGsync"].OnEvent("Click", OnToggleGsyncAutomation)
     GaStyle(AutoUI["ChkGsync"], dark)
     GaTip(AutoUI["ChkGsync"], "When enabled, switches G-Sync OFF when a trigger game starts and back ON when it exits. Turn off to use app close/reopen automation without changing G-Sync.")
 
-    AutoUI["TxtStatus"] := TargetGui.AddText("x252 y45 w176 h18 Right +0x100 +0x200 -Wrap", GetAutomationStatusText())
+    AutoUI["TxtStatus"] := TargetGui.AddText("x242 y44 w166 h20 Left +0x100 +0x200 -Wrap", GetAutomationStatusText())
     GaStyleStatusLabel()
 
-    AutoUI["TxtGsyncControl"] := TargetGui.AddText("x252 y+2 w272 h16 Right +0x100 +0x200 -Wrap", GetGsyncControlStatusText())
+    AutoUI["TxtGsyncControl"] := TargetGui.AddText("x242 y70 w166 h20 Left +0x100 +0x200 -Wrap", GetGsyncControlStatusText())
     GaStyle(AutoUI["TxtGsyncControl"], dark, true)
 
-    AutoUI["TxtCountdown"] := TargetGui.AddText("x252 y+2 w272 h16 Right +0x100 +0x200 -Wrap", GetCountdownStatusText())
+    AutoUI["TxtCountdown"] := TargetGui.AddText("x242 y94 w282 h16 Left +0x100 +0x200 -Wrap", GetCountdownStatusText())
     GaStyle(AutoUI["TxtCountdown"], dark, true)
 
-    ; G-Sync badge: a drawn picture (the theme painting cannot recolour it). Created last so no text box covers it, and kept at the
-    ; right edge of the status row (x 436 + 88 = the old 524 right edge; the window reflow moves it with the right edge).
-    AutoUI["PicBadge"] := TargetGui.AddText("x436 y44 w88 h20 +0x100 +0xE", "")
+    ; G-Sync badge: vertically centered between both toggle rows and flush with the right edge (x418 + 106 = 524).
+    AutoUI["PicBadge"] := TargetGui.AddText("x418 y55 w106 h24 +0x100 +0xE", "")
     GaTip(AutoUI["PicBadge"], "G-Sync state as last applied by OLED Engine. Green = ON, red = OFF, grey = not available.")
     GaUpdateGsyncBadge(true)
 
-    ; Small icon of the running trigger game, at the right end of the status line (hidden until Game Mode is active)
-    AutoUI["PicGame"] := TargetGui.AddText("x502 y43 w22 h22 +0x3 Hidden", "")
+    ; Small icon of the running trigger game, directly after the status text (hidden until Game Mode is active)
+    AutoUI["PicGame"] := TargetGui.AddText("x386 y43 w22 h22 +0x3 Hidden", "")
     GaStatusIconGame := ""
     GaSyncStatusIcon()
 
     ; --- NVIDIA Profile Inspector & .nip Paths ---
-    AutoUI["BoxNpi"] := GaSectionBox(TargetGui, 28, 102, 496, 144, "NVIDIA Profile Inspector && G-Sync Profiles", dark)
+    AutoUI["BoxNpi"] := GaSectionBox(TargetGui, 28, 116, 496, 142, "NVIDIA Profile Inspector && G-Sync Profiles", dark)
 
-    lblNpi := TargetGui.AddText("x42 y126 w74 h20 +0x100 -Wrap", "NPI.exe")
-    AutoUI["EdtNpi"] := TargetGui.AddEdit("x118 y122 w312 h24 -Multi ReadOnly", DraftCfg["NpiExe"])
-    AutoUI["BtnNpi"] := TargetGui.AddButton("x436 y122 w74 h24", "Browse...")
+    lblNpi := TargetGui.AddText("x42 y138 w74 h20 +0x100 -Wrap", "NPI.exe")
+    AutoUI["EdtNpi"] := TargetGui.AddEdit("x118 y134 w312 h24 -Multi ReadOnly", DraftCfg["NpiExe"])
+    AutoUI["BtnNpi"] := TargetGui.AddButton("x436 y134 w74 h24", "Browse")
     AutoUI["BtnNpi"].OnEvent("Click", (*) => BrowseFileSetting("NpiExe", "EdtNpi", "Select nvidiaProfileInspector.exe", "Executables (*.exe)"))
 
-    lblOff := TargetGui.AddText("x42 y155 w74 h20 +0x100 -Wrap", "G-Sync OFF")
-    AutoUI["EdtNipOff"] := TargetGui.AddEdit("x118 y151 w312 h24 -Multi ReadOnly", DraftCfg["NipOff"])
-    AutoUI["BtnOff"] := TargetGui.AddButton("x436 y151 w74 h24", "Browse...")
+    lblOff := TargetGui.AddText("x42 y167 w74 h20 +0x100 -Wrap", "G-Sync Off")
+    AutoUI["EdtNipOff"] := TargetGui.AddEdit("x118 y163 w312 h24 -Multi ReadOnly", DraftCfg["NipOff"])
+    AutoUI["BtnOff"] := TargetGui.AddButton("x436 y163 w74 h24", "Browse")
     AutoUI["BtnOff"].OnEvent("Click", (*) => BrowseFileSetting("NipOff", "EdtNipOff", "Select G-Sync OFF Profile", "NVIDIA Profiles (*.nip)"))
 
-    lblOn := TargetGui.AddText("x42 y184 w74 h20 +0x100 -Wrap", "G-Sync ON")
-    AutoUI["EdtNipOn"] := TargetGui.AddEdit("x118 y180 w312 h24 -Multi ReadOnly", DraftCfg["NipOn"])
-    AutoUI["BtnOn"] := TargetGui.AddButton("x436 y180 w74 h24", "Browse...")
+    lblOn := TargetGui.AddText("x42 y196 w74 h20 +0x100 -Wrap", "G-Sync On")
+    AutoUI["EdtNipOn"] := TargetGui.AddEdit("x118 y192 w312 h24 -Multi ReadOnly", DraftCfg["NipOn"])
+    AutoUI["BtnOn"] := TargetGui.AddButton("x436 y192 w74 h24", "Browse")
     AutoUI["BtnOn"].OnEvent("Click", (*) => BrowseFileSetting("NipOn", "EdtNipOn", "Select G-Sync ON Profile", "NVIDIA Profiles (*.nip)"))
 
-    AutoUI["TxtGuideHint"] := TargetGui.AddText("x42 y214 w332 h20 +0x100 -Wrap", "Need .nip files? Export G-Sync OFF && ON in NVPI.")
-    AutoUI["BtnGuide"] := TargetGui.AddButton("x380 y210 w130 h24", "Setup Guide (?)")
+    AutoUI["TxtGuideHint"] := TargetGui.AddText("x42 y226 w332 h20 +0x100 -Wrap", "Need .nip files? Export G-Sync Off && On in NVPI.")
+    AutoUI["BtnGuide"] := TargetGui.AddButton("x380 y222 w130 h24", "Setup Guide")
     AutoUI["BtnGuide"].OnEvent("Click", (*) => OpenNvpiGuidePopup())
 
     for c in [lblNpi, AutoUI["EdtNpi"], AutoUI["BtnNpi"], lblOff, AutoUI["EdtNipOff"], AutoUI["BtnOff"], lblOn, AutoUI["EdtNipOn"], AutoUI["BtnOn"], AutoUI["BtnGuide"]] {
@@ -136,12 +142,12 @@ InitGameAutomation(TargetGui, TabControl, TabName := "Automation") {
     GaTip(AutoUI["BtnGuide"], "Open a step-by-step guide on creating G-Sync OFF and G-Sync ON .nip profiles in NVIDIA Profile Inspector.")
 
 ; --- Dual Lists: Trigger Games (Left) & Per-Game Close/Reopen Apps (Right) ---
-    AutoUI["BoxGames"] := GaSectionBox(TargetGui, 28, 254, 244, 202, DraftCfg["GsyncEnabled"] ? "Trigger Games (G-Sync OFF)" : "Trigger Games", dark)
-    AutoUI["LbGames"]        := TargetGui.AddListBox("x40 y276 w220 h140 Sort +VScroll", DraftCfg["TriggerGames"])
-    AutoUI["BtnPickGame"]    := TargetGui.AddButton("x34 y422 w72 h25", "Running...")
-    AutoUI["BtnAddGameFile"] := TargetGui.AddButton("x108 y422 w48 h25", "Add...")
-    AutoUI["BtnRemGame"]     := TargetGui.AddButton("x158 y422 w58 h25", "Remove")
-    AutoUI["BtnResetGames"]  := TargetGui.AddButton("x218 y422 w48 h25", "Reset")
+    AutoUI["BoxGames"] := GaSectionBox(TargetGui, 28, 268, 244, 190, DraftCfg["GsyncEnabled"] ? "Trigger Games (G-Sync Off)" : "Trigger Games", dark)
+    AutoUI["LbGames"]        := TargetGui.AddListBox("x40 y290 w220 h128 Sort +VScroll", DraftCfg["TriggerGames"])
+    AutoUI["BtnPickGame"]    := TargetGui.AddButton("x40 y424 w60 h24", "Running")
+    AutoUI["BtnAddGameFile"] := TargetGui.AddButton("x106 y424 w42 h24", "Add")
+    AutoUI["BtnRemGame"]     := TargetGui.AddButton("x154 y424 w56 h24", "Remove")
+    AutoUI["BtnResetGames"]  := TargetGui.AddButton("x216 y424 w44 h24", "Reset")
 
     AutoUI["LbGames"].OnEvent("Change", OnTriggerGameSelected)
     AutoUI["LbGames"].OnEvent("DoubleClick", OnTriggerGameSelected)
@@ -150,12 +156,12 @@ InitGameAutomation(TargetGui, TabControl, TabName := "Automation") {
     AutoUI["BtnRemGame"].OnEvent("Click", (*) => RemoveSelectedTriggerGame())
     AutoUI["BtnResetGames"].OnEvent("Click", (*) => ResetAllTriggerGames())
 
-    AutoUI["BoxApps"] := GaSectionBox(TargetGui, 280, 254, 244, 202, "Close on Start / Reopen on Exit", dark)
-    AutoUI["LbApps"]        := TargetGui.AddListBox("x292 y276 w220 h140 Sort +VScroll", [])
-    AutoUI["BtnPickApp"]    := TargetGui.AddButton("x286 y422 w72 h25", "Running...")
-    AutoUI["BtnAddAppFile"] := TargetGui.AddButton("x360 y422 w48 h25", "Add...")
-    AutoUI["BtnRemApp"]     := TargetGui.AddButton("x410 y422 w58 h25", "Remove")
-    AutoUI["BtnResetApps"]  := TargetGui.AddButton("x470 y422 w48 h25", "Reset")
+    AutoUI["BoxApps"] := GaSectionBox(TargetGui, 280, 268, 244, 190, "Close on Start / Reopen on Exit", dark)
+    AutoUI["LbApps"]        := TargetGui.AddListBox("x292 y290 w220 h128 Sort +VScroll", [])
+    AutoUI["BtnPickApp"]    := TargetGui.AddButton("x292 y424 w60 h24", "Running")
+    AutoUI["BtnAddAppFile"] := TargetGui.AddButton("x358 y424 w42 h24", "Add")
+    AutoUI["BtnRemApp"]     := TargetGui.AddButton("x406 y424 w56 h24", "Remove")
+    AutoUI["BtnResetApps"]  := TargetGui.AddButton("x468 y424 w44 h24", "Reset")
 
     AutoUI["BtnPickApp"].OnEvent("Click", (*) => OpenProcessPicker("CloseApps"))
     AutoUI["BtnAddAppFile"].OnEvent("Click", (*) => AddExeFromFile("CloseApps"))
@@ -174,16 +180,16 @@ InitGameAutomation(TargetGui, TabControl, TabName := "Automation") {
     GaTip(AutoUI["BtnResetApps"], "Clear all apps in the Close on Start / Reopen on Exit list for the selected game. Click Apply in OLED Engine to save.")
 
     ; --- Exit Grace Delay & Manual Test Buttons ---
-    AutoUI["BoxTiming"] := GaSectionBox(TargetGui, 28, 464, 496, 60, "Timing && Manual Test", dark)
-    AutoUI["LblDelay"] := TargetGui.AddText("x42 y490 w128 h20 +0x100 -Wrap", "Switch Delay (s)")
-    AutoUI["EdtDelay"] := TargetGui.AddEdit("x174 y486 w52 h24 Number")
+    AutoUI["BoxTiming"] := GaSectionBox(TargetGui, 28, 468, 496, 58, "Timing && Manual Test", dark)
+    AutoUI["LblDelay"] := TargetGui.AddText("x42 y493 w128 h20 +0x100 -Wrap", "Switch Delay (s)")
+    AutoUI["EdtDelay"] := TargetGui.AddEdit("x174 y489 w52 h24 Number")
     AutoUI["UdDelay"]  := TargetGui.AddUpDown("Range0-300", DraftCfg["ExitDelaySec"])
     AutoUI["EdtDelay"].OnEvent("Change", OnDelayChanged)
 
-    AutoUI["BtnTestOff"] := TargetGui.AddButton("x254 y486 w124 h24", "Test Game Mode")
+    AutoUI["BtnTestOff"] := TargetGui.AddButton("x254 y489 w124 h24", "Test Game Mode")
     AutoUI["BtnTestOff"].OnEvent("Click", (*) => EnterGameMode(true, GetSelectedOrActiveGameLabel()))
 
-    AutoUI["BtnTestOn"] := TargetGui.AddButton("x386 y486 w124 h24", "Test Restore")
+    AutoUI["BtnTestOn"] := TargetGui.AddButton("x386 y489 w124 h24", "Test Restore")
     AutoUI["BtnTestOn"].OnEvent("Click", (*) => ExitGameMode(true))
 
     for c in [AutoUI["LblDelay"], AutoUI["EdtDelay"], AutoUI["BtnTestOff"], AutoUI["BtnTestOn"]] {
@@ -420,23 +426,24 @@ GaResizeAutomation(guiW, guiH) {
 
     contentW := Max(496, guiW - 58)
     rightEdge := 28 + contentW
-    timingY := Max(464, guiH - 132)
-    listBoxH := Max(202, timingY - 262)
+    timingY := Max(468, guiH - 132)
+    listBoxH := Max(190, timingY - 278)
     listH := listBoxH - 62
-    listBtnY := 254 + listBoxH - 34
+    listBtnY := 268 + listBoxH - 34
     colW := Floor((contentW - 8) / 2)
     rightColX := 28 + colW + 8
 
    try {
-        AutoUI["TxtStatus"].Move(252,, Max(120, rightEdge - 252 - 96))
+        statusW := Max(120, rightEdge - 242 - 116)
+        AutoUI["TxtStatus"].Move(242, 44, statusW)
         if AutoUI.Has("PicBadge") {
-            AutoUI["PicBadge"].Move(rightEdge - 88, 44)
+            AutoUI["PicBadge"].Move(rightEdge - 106, 55)
         }
         if AutoUI.Has("TxtGsyncControl") {
-            AutoUI["TxtGsyncControl"].Move(252,, rightEdge - 252)
+            AutoUI["TxtGsyncControl"].Move(242, 70, statusW)
         }
         if AutoUI.Has("TxtCountdown") {
-            AutoUI["TxtCountdown"].Move(252,, rightEdge - 252)
+            AutoUI["TxtCountdown"].Move(242, 94, rightEdge - 242)
         }
         GaPlaceStatusIcon()
         if AutoUI.Has("TxtAdminWarn") {
@@ -455,33 +462,36 @@ GaResizeAutomation(guiW, guiH) {
         AutoUI["TxtGuideHint"].Move(,, contentW - 164)
         AutoUI["BtnGuide"].Move(rightEdge - 144)
 
-    innerW := colW - 24
-        btnRowW := colW - 12
-        resetW := 48
-        remW := 58
-        addW := 48
-        pickW := Max(72, btnRowW - resetW - remW - addW - 6)
+        innerW := colW - 24
+        btnGap := 6
+        availW := innerW - (btnGap * 3)
+        pickW := Round(availW * 0.30)
+        addW := Round(availW * 0.21)
+        remW := Round(availW * 0.27)
+        resetW := availW - pickW - addW - remW    ; absorbs rounding so the right edge matches the listbox
 
+        leftBtnX := 40
         AutoUI["BoxGames"].Move(,, colW, listBoxH)
         AutoUI["LbGames"].Move(,, innerW, listH)
-        AutoUI["BtnPickGame"].Move(34, listBtnY, pickW)
-        AutoUI["BtnAddGameFile"].Move(34 + pickW + 2, listBtnY, addW)
-        AutoUI["BtnRemGame"].Move(34 + pickW + addW + 4, listBtnY, remW)
-        AutoUI["BtnResetGames"].Move(34 + pickW + addW + remW + 6, listBtnY, resetW)
+        AutoUI["BtnPickGame"].Move(leftBtnX, listBtnY, pickW)
+        AutoUI["BtnAddGameFile"].Move(leftBtnX + pickW + btnGap, listBtnY, addW)
+        AutoUI["BtnRemGame"].Move(leftBtnX + pickW + addW + btnGap * 2, listBtnY, remW)
+        AutoUI["BtnResetGames"].Move(leftBtnX + pickW + addW + remW + btnGap * 3, listBtnY, resetW)
 
+        rightBtnX := rightColX + 12
         AutoUI["BoxApps"].Move(rightColX,, colW, listBoxH)
-        AutoUI["LbApps"].Move(rightColX + 12,, innerW, listH)
-        AutoUI["BtnPickApp"].Move(rightColX + 6, listBtnY, pickW)
-        AutoUI["BtnAddAppFile"].Move(rightColX + 6 + pickW + 2, listBtnY, addW)
-        AutoUI["BtnRemApp"].Move(rightColX + 6 + pickW + addW + 4, listBtnY, remW)
-        AutoUI["BtnResetApps"].Move(rightColX + 6 + pickW + addW + remW + 6, listBtnY, resetW)
+        AutoUI["LbApps"].Move(rightBtnX,, innerW, listH)
+        AutoUI["BtnPickApp"].Move(rightBtnX, listBtnY, pickW)
+        AutoUI["BtnAddAppFile"].Move(rightBtnX + pickW + btnGap, listBtnY, addW)
+        AutoUI["BtnRemApp"].Move(rightBtnX + pickW + addW + btnGap * 2, listBtnY, remW)
+        AutoUI["BtnResetApps"].Move(rightBtnX + pickW + addW + remW + btnGap * 3, listBtnY, resetW)
 
         AutoUI["BoxTiming"].Move(, timingY, contentW)
-        AutoUI["LblDelay"].Move(, timingY + 26)
-        AutoUI["EdtDelay"].Move(, timingY + 22)
-        AutoUI["UdDelay"].Move(, timingY + 22)
-        AutoUI["BtnTestOn"].Move(rightEdge - 138, timingY + 22)
-        AutoUI["BtnTestOff"].Move(rightEdge - 270, timingY + 22)
+        AutoUI["LblDelay"].Move(, timingY + 25)
+        AutoUI["EdtDelay"].Move(, timingY + 21)
+        AutoUI["UdDelay"].Move(, timingY + 21)
+        AutoUI["BtnTestOn"].Move(rightEdge - 138, timingY + 21)
+        AutoUI["BtnTestOff"].Move(rightEdge - 270, timingY + 21)
     }
 }
 
@@ -490,28 +500,15 @@ UpdateAutomationControlsState() {
     enabled := !!(DraftCfg.Has("Enabled") && DraftCfg["Enabled"])
     gsyncOn := enabled && (!DraftCfg.Has("GsyncEnabled") || !!DraftCfg["GsyncEnabled"])
 
+    ; [flicker-fix] same no-erase enable / disable as every other tab (SetControlsEnabled in Theme.ahk)
     if AutoUI.Has("LinkedControls") {
-        for ctrl in AutoUI["LinkedControls"] {
-            try {
-                if (ctrl.Enabled != enabled) {
-                    ctrl.Enabled := enabled
-                    ctrl.Redraw()
-                }
-            }
-        }
+        SetControlsEnabled(AutoUI["LinkedControls"], enabled)
     }
     if AutoUI.Has("GsyncControls") {
-        for ctrl in AutoUI["GsyncControls"] {
-            try {
-                if (ctrl.Enabled != gsyncOn) {
-                    ctrl.Enabled := gsyncOn
-                    ctrl.Redraw()
-                }
-            }
-        }
+        SetControlsEnabled(AutoUI["GsyncControls"], gsyncOn)
     }
     if AutoUI.Has("BoxGames") {
-        wantTitle := (!DraftCfg.Has("GsyncEnabled") || !!DraftCfg["GsyncEnabled"]) ? "Trigger Games (G-Sync OFF)" : "Trigger Games"
+        wantTitle := (!DraftCfg.Has("GsyncEnabled") || !!DraftCfg["GsyncEnabled"]) ? "Trigger Games (G-Sync Off)" : "Trigger Games"
         if (AutoUI["BoxGames"].Text != wantTitle) {
             AutoUI["BoxGames"].Text := wantTitle
         }
@@ -567,7 +564,7 @@ OpenNvpiGuidePopup() {
 ; CORE AUTOMATION LOOP, COUNTDOWN & REAL G-SYNC PROFILE STATE
 ; ==============================================================================
 DetectExternalGsyncState(force := false) {
-    global LastAppliedGsyncState, LiveGsyncState, AutoIniPath
+    global LastAppliedGsyncState, LiveGsyncState, AutoIniPath, GsyncStateKnown
     static lastProbeTick := 0
 
     if (!force && lastProbeTick > 0 && (A_TickCount - lastProbeTick) < 15000) {
@@ -577,6 +574,7 @@ DetectExternalGsyncState(force := false) {
 
     detected := QueryDriverGsyncState()
     if (detected = "ON" || detected = "OFF") {
+        GsyncStateKnown := true
         LiveGsyncState := (detected = "ON") ? "Enabled" : "Disabled"
         if (LastAppliedGsyncState != detected) {
             LastAppliedGsyncState := detected
@@ -585,18 +583,20 @@ DetectExternalGsyncState(force := false) {
         return detected
     }
 
-    if WinExist("NVIDIA Profile Inspector") {
+    if (!GsyncStateKnown && WinExist("NVIDIA Profile Inspector")) {    ; [gsync-fix] the window text is only a hint: it must never overrule a confirmed state
         try {
             txt := WinGetText("NVIDIA Profile Inspector")
             if (txt ~= "i)GSYNC(?:\s*-\s*|\s+)Global\s*(Mode|Feature)[^\r\n]*\b(Off|Disabled)\b") {
                 LiveGsyncState := "Disabled"
                 LastAppliedGsyncState := "OFF"
+                GsyncStateKnown := true
                 try IniWrite("OFF", AutoIniPath, "State", "LastGsyncState")
                 return "OFF"
             }
             if (txt ~= "i)GSYNC(?:\s*-\s*|\s+)Global\s*(Mode|Feature)[^\r\n]*\b(On|Fullscreen|Windowed)\b") {
                 LiveGsyncState := "Enabled"
                 LastAppliedGsyncState := "ON"
+                GsyncStateKnown := true
                 try IniWrite("ON", AutoIniPath, "State", "LastGsyncState")
                 return "ON"
             }
@@ -605,7 +605,7 @@ DetectExternalGsyncState(force := false) {
 
     ; No live reading available: always mirror the last state that was really applied / saved.
     ; (Before, this only ran once, so the label stayed stuck on its first value forever.)
-    if (LiveGsyncState != "Unsupported") {
+    if (LiveGsyncState != "Unsupported" && GsyncStateKnown) {
         LiveGsyncState := (LastAppliedGsyncState = "OFF") ? "Disabled" : "Enabled"
     }
     return LastAppliedGsyncState
@@ -616,7 +616,13 @@ QueryDriverGsyncState() {
 }
 
 GetLiveGsyncLabel() {
-    global LiveGsyncState, LastAppliedGsyncState
+    global LiveGsyncState, LastAppliedGsyncState, GsyncStateKnown, GsyncApplyFailed
+    if GsyncApplyFailed {
+        return "G-Sync: Switch Failed"
+    }
+    if !GsyncStateKnown {
+        return "G-Sync: Unknown"
+    }
     if (LiveGsyncState = "Enabled" || LiveGsyncState = "Disabled" || LiveGsyncState = "Unsupported") {
         return "G-Sync: " LiveGsyncState
     }
@@ -624,7 +630,7 @@ GetLiveGsyncLabel() {
 }
 
 GetGsyncControlStatusText() {
-    global DraftCfg, AutoCfg, AutoUI
+    global DraftCfg, AutoCfg, AutoUI, IsGameModeActive, ActiveTriggerGame
     gsyncAutoOn := false
     if (IsSet(AutoUI) && IsObject(AutoUI) && AutoUI.Has("ChkGsync")) {
         try {
@@ -637,16 +643,26 @@ GetGsyncControlStatusText() {
     } else {
         gsyncAutoOn := (IsSet(AutoCfg) && IsObject(AutoCfg) && AutoCfg.Has("GsyncEnabled")) ? !!AutoCfg["GsyncEnabled"] : true
     }
-    return gsyncAutoOn ? "G-Sync control: ON" : "G-Sync control: OFF"
+    if (IsGameModeActive && ActiveTriggerGame != "") {
+        return "Game Mode: " ((StrLen(ActiveTriggerGame) > 28) ? SubStr(ActiveTriggerGame, 1, 25) "" : ActiveTriggerGame)
+    }
+    return gsyncAutoOn ? "G-Sync Control: On" : "G-Sync Control: Off"
 }
 
 GetAutomationStatusText() {
-    global AutoCfg, IsGameModeActive, ActiveTriggerGame
-    liveGs := GetLiveGsyncLabel()
-    if (IsGameModeActive && ActiveTriggerGame != "") {
-        return liveGs "  •  Game Mode (" ActiveTriggerGame ")"
+    return GetLiveGsyncLabel()    ; [ui-fix] only the state here; the long "Game Mode (name)" text was cut off, it now sits on the line below
+}
+
+GaFailText() {
+    global GsyncApplyFailed, GsyncFailReason, GaReopenNote, GaReopenNoteUntil
+    if !GsyncApplyFailed {
+        if (GaReopenNote != "" && A_TickCount < GaReopenNoteUntil) {
+            return (StrLen(GaReopenNote) > 44) ? SubStr(GaReopenNote, 1, 41) "" : GaReopenNote
+        }
+        return ""
     }
-    return liveGs
+    r := (GsyncFailReason != "") ? GsyncFailReason : "see Debug Log"
+    return "Why: " ((StrLen(r) > 40) ? SubStr(r, 1, 37) "" : r)
 }
 
 GetCountdownStatusText() {
@@ -655,7 +671,7 @@ GetCountdownStatusText() {
         return ""
     }
     if (PendingAction = "" || ActionDeadline <= 0) {
-        return ""
+        return GaFailText()
     }
     rem := Ceil((ActionDeadline - A_TickCount) / 1000)
     if (rem <= 0) {
@@ -663,20 +679,25 @@ GetCountdownStatusText() {
     }
     gsyncOn := AutoCfg.Has("GsyncEnabled") ? !!AutoCfg["GsyncEnabled"] : true
     if (!gsyncOn) {
-        return (PendingAction = "OFF") ? ("Starting Game Mode in " rem "s...") : ("Reopening apps in " rem "s...")
+        return (PendingAction = "OFF") ? ("Starting Game Mode in " rem "s") : ("Reopening apps in " rem "s")
     }
-    targetLabel := (PendingAction = "OFF") ? "G-Sync OFF" : "G-Sync ON"
-    return "Setting " targetLabel " in " rem "s..."
+    return GaFailText()    ; the badge on the right already counts down ("ON in 6s"): no second line saying the same
+}
+
+; Text of an Automation tab control, or "" when the window is closed (the control no longer exists)
+GaCtlText(key) {
+    global AutoUI
+    try return AutoUI[key].Text
+    return ""
 }
 
 RefreshStatusLabels() {
     global AutoUI
-    static lastStatus := "", lastGsyncCtrl := "", lastCountdown := ""
+    ; [gsync-fix] compare with what the control really shows (the old static copies went stale when Settings was rebuilt)
     GaUpdateGsyncBadge()
     if AutoUI.Has("TxtStatus") {
         newStatus := GetAutomationStatusText()
-        if (newStatus != lastStatus) {
-            lastStatus := newStatus
+        if (newStatus != GaCtlText("TxtStatus")) {
             try {
                 AutoUI["TxtStatus"].Text := newStatus
                 GaStyleStatusLabel()
@@ -686,8 +707,7 @@ RefreshStatusLabels() {
     }
     if AutoUI.Has("TxtGsyncControl") {
         newCtrl := GetGsyncControlStatusText()
-        if (newCtrl != lastGsyncCtrl) {
-            lastGsyncCtrl := newCtrl
+        if (newCtrl != GaCtlText("TxtGsyncControl")) {
             try {
                 AutoUI["TxtGsyncControl"].Text := newCtrl
                 AutoUI["TxtGsyncControl"].Redraw()
@@ -696,10 +716,14 @@ RefreshStatusLabels() {
     }
     if AutoUI.Has("TxtCountdown") {
         newCd := GetCountdownStatusText()
-        if (newCd != lastCountdown) {
-            lastCountdown := newCd
+        if (newCd != GaCtlText("TxtCountdown")) {
             try {
                 AutoUI["TxtCountdown"].Text := newCd
+                if (SubStr(newCd, 1, 4) = "Why:" || SubStr(newCd, 1, 13) = "Not reopened:") {
+                    AutoUI["TxtCountdown"].Opt("c" (GaIsDarkMode() ? "F28B82" : "C5221F"))
+                } else {
+                    GaStyle(AutoUI["TxtCountdown"], GaIsDarkMode(), true)
+                }
                 AutoUI["TxtCountdown"].Redraw()
             }
         }
@@ -726,6 +750,11 @@ CheckGameAutomationCore() {
         PendingAction := ""
         PendingTriggerName := ""
         ActionDeadline := 0
+        if (IsGameModeActive && !IsManualTestMode) {    ; [reopen-fix] turned off in the middle of a game: restore G-Sync and reopen the apps now, they used to stay closed for good
+            ExitGameMode(false)
+        } else if !GaIsTriggerGameRunning() {
+            GaRecoverClosedApps()
+        }
         DetectExternalGsyncState()
         RefreshStatusLabels()
         return
@@ -772,7 +801,10 @@ CheckGameAutomationCore() {
         return
     }
 
-       if (PendingAction = "OFF") {
+    if !IsGameModeActive {
+        GaRecoverClosedApps()    ; once after start-up
+    }
+    if (PendingAction = "OFF") {
         PendingAction := ""
         PendingTriggerName := ""
         ActionDeadline := 0
@@ -828,7 +860,7 @@ EnterGameMode(isManual := false, triggerName := "Manual Test") {
     try SuspendAppsForGame(triggerName, cfg)
     gsyncOn := cfg.Has("GsyncEnabled") ? !!cfg["GsyncEnabled"] : true
     if (gsyncOn) {
-        ApplyNipProfile(cfg["NipOff"], "OFF", cfg)
+        try ApplyNipProfile(cfg["NipOff"], "OFF", cfg)
     }
     RefreshStatusLabels()
     GaLog("Game Automation active (" triggerName ")" (gsyncOn ? " - G-Sync OFF" : " - Apps Only"))
@@ -846,7 +878,7 @@ ExitGameMode(isManual := false) {
 
     gsyncOn := cfg.Has("GsyncEnabled") ? !!cfg["GsyncEnabled"] : true
     if (gsyncOn) {
-        ApplyNipProfile(cfg["NipOn"], "ON", cfg)
+        try ApplyNipProfile(cfg["NipOn"], "ON", cfg)
     }
     try ResumeSuspendedApps()
     RefreshStatusLabels()
@@ -854,54 +886,195 @@ ExitGameMode(isManual := false) {
 }
 
 ApplyNipProfile(nipPath, targetState := "", cfgOverride := 0) {
-    global AutoCfg, LastAppliedGsyncState, LiveGsyncState, AutoIniPath, NvpiPid
+    global AutoCfg, LastAppliedGsyncState, LiveGsyncState, AutoIniPath, GsyncStateKnown, GsyncApplyFailed, GsyncFailReason
     cfg := IsObject(cfgOverride) ? cfgOverride : AutoCfg
     npi := cfg["NpiExe"]
     if (npi = "" || !FileExist(npi) || nipPath = "" || !FileExist(nipPath)) {
         ; Nothing was imported, so G-Sync did not change - do not pretend it did
         GaLog("G-Sync profile NOT applied (missing NVPI exe or .nip file)")
+        GsyncApplyFailed := true
+        GsyncFailReason := (npi = "" || !FileExist(npi)) ? "NVPI.exe path missing or wrong" : ".nip file missing or wrong"
         return false
     }
     if !IsSafeNvpiLaunch(npi, nipPath) {
+        GsyncApplyFailed := true
+        GsyncFailReason := "NVPI / .nip path not allowed"
         return false
     }
 
-    SetTimer(DismissNvpiImportPopup, 50)
-    ok := true
+    ; [gsync-fix] The old code used RunWait. When the silent import returned a non-zero code it fell back to a plain import, which
+    ; opens NVPI's window and keeps running after the success pop-up: RunWait never returned, the automation loop stayed "busy"
+    ; for good and G-Sync stopped switching. Now every launch has a time limit and NVPI is closed once it is done.
+    ok := false
     try {
-        ; RunWait does not throw when the program fails; it returns the exit code
-        code := -1
-        try code := RunWait('"' npi '" -silentImport "' nipPath '"', , "Hide", &NvpiPid)
+        GsyncFailReason := ""
+        code := GaRunNvpi(npi, '-silentImport "' nipPath '"', 20000)
         GaLog("NVPI -silentImport finished with exit code " code)
-        if (code != 0) {
-            code := RunWait('"' npi '" "' nipPath '"', , "Hide", &NvpiPid)
-            GaLog("NVPI plain import finished with exit code " code)
-        }
         ok := (code = 0)
-    } catch {
+        if (!ok && code != -1) {    ; -1 = NVPI could not even start: a second try would fail the same way
+            first := code
+            code := GaRunNvpi(npi, '"' nipPath '"', 15000, true)
+            GaLog("NVPI plain import finished with result " code)
+            ok := (code = 0)
+            if (!ok && GsyncFailReason = "") {
+                GsyncFailReason := (first = -2 || code = -2) ? "NVPI import timed out" : "NVPI import failed (code " first ")"
+            }
+        }
+    } catch as err {
+        GaLog("NVPI import error: " err.Message)
+        GsyncFailReason := "NVPI error: " SubStr(err.Message, 1, 30)
         ok := false
     }
-    DismissNvpiImportPopup()
-    SetTimer(DismissNvpiImportPopup, 0)
-    NvpiPid := 0
 
+    GsyncApplyFailed := !ok
+    if ok {
+        GsyncFailReason := ""
+    } else if (GsyncFailReason = "") {
+        GsyncFailReason := "NVPI import not confirmed"
+    }
     if (ok && targetState != "") {
         LastAppliedGsyncState := targetState
         LiveGsyncState := (targetState = "ON") ? "Enabled" : "Disabled"
+        GsyncStateKnown := true
         try IniWrite(targetState, AutoIniPath, "State", "LastGsyncState")
     }
     return ok
 }
 
+; Starts NVPI and returns its process id.
+; [uac-fix] NVPI asks for administrator rights by itself. Starting it with NORMAL rights (my previous change, for exes outside Program Files)
+; therefore showed a UAC prompt on every single switch. An elevated OLED Engine now starts it directly: it inherits the rights and nothing is asked.
+; The safety check that this replaces ("only from Program Files") is now: outside Program Files the exe must be the same file (SHA-256) that was
+; seen on its first elevated use. Pressing Apply on the Automation tab (you chose / confirmed the file) trusts the current file again,
+; so an NVPI update only needs one Apply.
+GaStartNvpi(npi, args, &pid) {
+    global GsyncFailReason, AutoIniPath
+    pid := 0
+    SplitPath(npi, &exeName, &dir)
+    if (A_IsAdmin && !GaInProgramFiles(npi)) {
+        h := GaFileSha256(npi)
+        if (h = "") {
+            GsyncFailReason := "NVPI file check failed"
+            GaLog("NVPI not started: could not compute its SHA-256 (certutil)")
+            return false
+        }
+        pinned := IniRead(AutoIniPath, "Trust", "NpiPin", "")
+        cur := StrLower(npi) "|" h
+        if (pinned = "") {
+            try IniWrite(cur, AutoIniPath, "Trust", "NpiPin")
+            GaLog("NVPI trusted for elevated use (first use): " h)
+        } else if (pinned != cur) {
+            GsyncFailReason := "NVPI file changed: press Apply"
+            GaLog("NVPI NOT started: the file differs from the one trusted earlier. Press Apply on the Automation tab to trust the current file.")
+            return false
+        }
+    }
+    try {
+        Run('"' npi '" ' args, dir, "Hide", &pid)
+        return true
+    } catch as err {
+        GaLog("NVPI could not be started: " err.Message)
+        GsyncFailReason := "NVPI could not start"
+        return false
+    }
+}
+
+GaInProgramFiles(path) {
+    for root in [EnvGet("ProgramW6432"), A_ProgramFiles, EnvGet("ProgramFiles(x86)")] {
+        if (root != "" && InStr(path, root "\") = 1 && !InStr(path, "\..")) {
+            return true
+        }
+    }
+    return false
+}
+
+; SHA-256 of a file as lower-case hex ("" when it cannot be computed). Cached until the file's size / time changes.
+GaFileSha256(path) {
+    static cache := Map()
+    stamp := ""
+    try stamp := FileGetSize(path) "|" FileGetTime(path, "M")
+    if (stamp = "") {
+        return ""
+    }
+    if (cache.Has(path) && cache[path].stamp = stamp) {
+        return cache[path].hash
+    }
+    out := A_Temp "\oled_engine_hash_" DllCall("GetCurrentProcessId") ".txt"
+    try FileDelete(out)
+    try RunWait(A_ComSpec ' /c certutil.exe -hashfile "' path '" SHA256 > "' out '"', , "Hide")
+    hash := ""
+    try {
+        for line in StrSplit(FileRead(out), "`n", "`r") {
+            l := RegExReplace(Trim(line), "\s")
+            if RegExMatch(l, "i)^[0-9a-f]{64}$") {
+                hash := StrLower(l)
+                break
+            }
+        }
+    }
+    try FileDelete(out)
+    if (hash != "") {
+        cache[path] := {stamp: stamp, hash: hash}
+    }
+    return hash
+}
+
+; Starts NVPI with the given arguments and waits at most timeoutMs. Returns the exit code (0 = imported), -2 = timed out, -1 = could not start.
+; waitForPopup = plain import: NVPI stays open after importing, so "done" means its "successfully imported" pop-up appeared and was closed.
+GaRunNvpi(npi, args, timeoutMs, waitForPopup := false) {
+    global NvpiPid, GaNvpiPopupSeen, GsyncFailReason
+    pid := 0
+    if !GaStartNvpi(npi, args, &pid) {
+        return -1
+    }
+    NvpiPid := pid
+    GaNvpiPopupSeen := false
+    hProc := DllCall("OpenProcess", "UInt", 0x101000, "Int", 0, "UInt", pid, "Ptr")    ; SYNCHRONIZE | PROCESS_QUERY_LIMITED_INFORMATION
+    result := -2
+    start := A_TickCount
+    while ((A_TickCount - start) < timeoutMs) {
+        DismissNvpiImportPopup()
+        if (waitForPopup && GaNvpiPopupSeen) {
+            result := 0
+            break
+        }
+        if (hProc ? (DllCall("WaitForSingleObject", "Ptr", hProc, "UInt", 0, "UInt") = 0) : !ProcessExist(pid)) {
+            ec := 0
+            if hProc {
+                DllCall("GetExitCodeProcess", "Ptr", hProc, "UInt*", &ec)
+            }
+            result := waitForPopup ? (GaNvpiPopupSeen ? 0 : ec) : ec
+            break
+        }
+        Sleep(100)
+    }
+    if hProc {
+        DllCall("CloseHandle", "Ptr", hProc)
+    }
+    if ProcessExist(pid) {    ; still open (plain import, or a hang): close it so nothing is left running
+        try WinClose("ahk_pid " pid)
+        Sleep(300)
+        if ProcessExist(pid) {
+            try ProcessClose(pid)
+        }
+    }
+    NvpiPid := 0
+    return result
+}
+
+; Closes NVPI's "successfully imported" pop-up. Returns true when it found and closed one (also sets GaNvpiPopupSeen).
 DismissNvpiImportPopup() {
-    global NvpiPid
+    global NvpiPid, GaNvpiPopupSeen
+    found := false
     if !(IsSet(NvpiPid) && NvpiPid)
-        return
+        return false
     try {
         for hwnd in WinGetList("ahk_class #32770 ahk_pid " NvpiPid) {
             txt := ""
             try txt := WinGetText(hwnd)
             if (InStr(txt, "successfully imported") || InStr(txt, "Profile(s)")) {
+                found := true
+                GaNvpiPopupSeen := true
                 try ControlClick("Button1", hwnd, , , , "NA")
                 if WinExist(hwnd) {
                     try PostMessage(0x0010, 0, 0, hwnd) ; WM_CLOSE
@@ -909,6 +1082,7 @@ DismissNvpiImportPopup() {
             }
         }
     }
+    return found
 }
 
 IsProtectedProcess(name) {
@@ -929,19 +1103,6 @@ IsSafeNvpiLaunch(npi, nipPath) {
         GaLog("G-Sync profile NOT applied (the NVPI or .nip path is not allowed)")
         return false
     }
-    ; When OLED Engine is elevated, NVPI inherits that, so it must sit where only an administrator can change it
-    if A_IsAdmin {
-        allowed := false
-        for root in [EnvGet("ProgramW6432"), A_ProgramFiles, EnvGet("ProgramFiles(x86)")] {
-            if (root != "" && InStr(npi, root "\") = 1 && !InStr(npi, "\..")) {
-                allowed := true
-            }
-        }
-        if !allowed {
-            GaLog("G-Sync profile NOT applied: while running as Administrator, move nvidiaProfileInspector into Program Files")
-            return false
-        }
-    }
     return true
 }
 
@@ -957,9 +1118,14 @@ RunAsDesktopUser(path, args := "", dir := "") {
         windows := ComObject("Shell.Application").Windows
         hwndBuf := Buffer(4, 0)
         desktop := windows.FindWindowSW(0, 0, 8, ComValue(0x4003, hwndBuf.Ptr), 1)
+        if !desktop {
+            GaLog("RunAsDesktopUser: Explorer desktop window not found for " path)
+            return false
+        }
         browser := ComObjQuery(desktop, "{4C96BE40-915C-11CF-99D3-00AA004AE837}", "{000214E2-0000-0000-C000-000000000046}")
         ComCall(15, browser, "Ptr*", &psv := 0)
         if !psv {
+            GaLog("RunAsDesktopUser: QueryActiveShellView failed for " path)
             return false
         }
         iid := Buffer(16)
@@ -967,16 +1133,16 @@ RunAsDesktopUser(path, args := "", dir := "") {
         try {
             ComCall(15, psv, "UInt", 0, "Ptr", iid, "Ptr*", &pdisp := 0)
         } finally {
-            if psv {
-                ObjRelease(psv)
-            }
+            ObjRelease(psv)
         }
         if !pdisp {
+            GaLog("RunAsDesktopUser: GetItemObject failed for " path)
             return false
         }
-        ComValue(9, pdisp).Application.ShellExecute(path, args, dir)
+        ComObjFromPtr(pdisp).Application.ShellExecute(path, args, dir)
         return true
-    } catch {
+    } catch as err {
+        GaLog("RunAsDesktopUser failed for " path ": " err.Message)
         return false
     }
 }
@@ -1072,9 +1238,98 @@ IsGenuineChildProcess(pid, ppid) {
     return childStart && parentStart && childStart >= parentStart
 }
 
+; [reopen-fix] The list of closed apps used to live in memory only: when OLED Engine restarted or reloaded during a game (Apply, update, crash,
+; admin restart) the list was lost and the apps were never reopened. It is now also saved in AutomationConfig.ini ([ClosedApps]).
+; True when the process runs with administrator rights (token elevation)
+GaIsProcessElevated(pid) {
+    elev := 0
+    hProc := DllCall("OpenProcess", "UInt", 0x1000, "Int", 0, "UInt", pid, "Ptr")
+    if !hProc {
+        return false
+    }
+    hTok := 0
+    if DllCall("advapi32\OpenProcessToken", "Ptr", hProc, "UInt", 0x8, "Ptr*", &hTok, "Int") {
+        buf := Buffer(4, 0)
+        ret := 0
+        if DllCall("advapi32\GetTokenInformation", "Ptr", hTok, "Int", 20, "Ptr", buf, "UInt", 4, "UInt*", &ret, "Int") {
+            elev := NumGet(buf, 0, "UInt")
+        }
+        DllCall("CloseHandle", "Ptr", hTok)
+    }
+    DllCall("CloseHandle", "Ptr", hProc)
+    return elev != 0
+}
+
+GaClosedAppsSave() {
+    global ClosedAppsMap, AutoIniPath
+    try IniDelete(AutoIniPath, "ClosedApps")
+    if (ClosedAppsMap.Count = 0) {
+        return
+    }
+    n := 0
+    try {
+        for , info in ClosedAppsMap {
+            n += 1
+            IniWrite("~" info.exe, AutoIniPath, "ClosedApps", "Exe" n)
+            IniWrite("~" info.path, AutoIniPath, "ClosedApps", "Path" n)
+            IniWrite("~" (info.HasOwnProp("args") ? info.args : ""), AutoIniPath, "ClosedApps", "Args" n)
+            IniWrite("~" info.workDir, AutoIniPath, "ClosedApps", "Dir" n)
+            IniWrite((info.HasOwnProp("elev") && info.elev) ? 1 : 0, AutoIniPath, "ClosedApps", "Elev" n)
+        }
+        IniWrite(n, AutoIniPath, "ClosedApps", "Count")
+    }
+}
+
+GaClosedAppsLoad() {
+    global ClosedAppsMap, AutoIniPath
+    cnt := 0
+    try cnt := Integer(IniRead(AutoIniPath, "ClosedApps", "Count", "0"))
+    Loop cnt {
+        try {
+            exe := SubStr(IniRead(AutoIniPath, "ClosedApps", "Exe" A_Index, "~"), 2)
+            if (exe = "" || ClosedAppsMap.Has(exe)) {
+                continue
+            }
+            ClosedAppsMap[exe] := {
+                exe: exe,
+                path: SubStr(IniRead(AutoIniPath, "ClosedApps", "Path" A_Index, "~"), 2),
+                args: SubStr(IniRead(AutoIniPath, "ClosedApps", "Args" A_Index, "~"), 2),
+                workDir: SubStr(IniRead(AutoIniPath, "ClosedApps", "Dir" A_Index, "~"), 2),
+                elev: (IniRead(AutoIniPath, "ClosedApps", "Elev" A_Index, "0") = "1")
+            }
+        }
+    }
+}
+
+; Once after start-up (no trigger game running, not in game mode): reopen apps that an earlier run closed and never got to reopen.
+GaRecoverClosedApps() {
+    global ClosedAppsMap
+    static done := false
+    if done {
+        return
+    }
+    done := true
+    GaClosedAppsLoad()
+    if (ClosedAppsMap.Count > 0) {
+        GaLog("Reopening " ClosedAppsMap.Count " app(s) that were closed for a game before OLED Engine restarted")
+        ResumeSuspendedApps()
+    }
+}
+
 SuspendAppsForGame(gameExe, cfgOverride := 0) {
     global ClosedAppsMap
-    ClosedAppsMap.Clear()
+    if (ClosedAppsMap.Count = 0) {
+        GaClosedAppsLoad()    ; keep what an earlier run already closed (the game is still running after a restart)
+    }
+    try {
+        SuspendAppsCore(gameExe, cfgOverride)
+    } finally {
+        GaClosedAppsSave()
+    }
+}
+
+SuspendAppsCore(gameExe, cfgOverride := 0) {
+    global ClosedAppsMap, AutoCfg
 
     appsToClose := GetAppsForGame(gameExe, cfgOverride)
     if (appsToClose.Length = 0) {
@@ -1100,10 +1355,6 @@ SuspendAppsForGame(gameExe, cfgOverride := 0) {
         for p in snap {
             if (StrLower(p.exe) = targetLow) {
                 seedPids[p.pid] := true
-                if (p.path != "" && launchPath = "") {
-                    launchPath := p.path
-                    SplitPath(p.path, , &launchDir)
-                }
             }
         }
 
@@ -1111,37 +1362,71 @@ SuspendAppsForGame(gameExe, cfgOverride := 0) {
             continue
         }
 
-       launchArgs := ""
-        try {
-            wmi := ComObjGet("winmgmts:")
-            for seed, _ in seedPids {
-              for proc in wmi.ExecQuery("SELECT CommandLine FROM Win32_Process WHERE ProcessId = " Integer(seed)) {
-                if proc.CommandLine {
-                    cmdLine := Trim(proc.CommandLine)
-                    if (SubStr(cmdLine, 1, 1) = '"') {
-                        endQuote := InStr(cmdLine, '"', , 2)
-                        if (endQuote > 0) {
-                            launchArgs := Trim(SubStr(cmdLine, endQuote + 1))
-                        }
-                    } else if (launchPath != "" && SubStr(cmdLine, 1, StrLen(launchPath)) = launchPath) {
-                        launchArgs := Trim(SubStr(cmdLine, StrLen(launchPath) + 1))
-                    } else if (wsPos := RegExMatch(cmdLine, "\s")) {
-                        launchArgs := Trim(SubStr(cmdLine, wsPos + 1))
-                    }
-                    break
+        ; [reopen-fix] The main process is the copy whose parent is not another copy of the same app. Renderer / GPU / helper copies
+        ; carry arguments like --type=renderer, and reopening the app with those never worked.
+        order := []
+        for p in snap {
+            if (seedPids.Has(p.pid) && !seedPids.Has(p.ppid)) {
+                order.Push(p.pid)
+                if (p.path != "" && launchPath = "") {
+                    launchPath := p.path
+                    SplitPath(p.path, , &launchDir)
                 }
             }
-              if (launchArgs != "")
-                  break
-              }
+        }
+        for p in snap {
+            if (seedPids.Has(p.pid) && seedPids.Has(p.ppid)) {
+                order.Push(p.pid)
+                if (p.path != "" && launchPath = "") {
+                    launchPath := p.path
+                    SplitPath(p.path, , &launchDir)
+                }
+            }
+        }
+
+        launchArgs := ""
+        try {
+            wmi := ComObjGet("winmgmts:")
+            for seed in order {
+                gotCmd := false
+                for proc in wmi.ExecQuery("SELECT CommandLine, ExecutablePath FROM Win32_Process WHERE ProcessId = " Integer(seed)) {
+                    if (launchPath = "" && proc.ExecutablePath) {    ; path could not be read from the snapshot (e.g. elevated app): WMI knows it
+                        launchPath := proc.ExecutablePath
+                        SplitPath(launchPath, , &launchDir)
+                    }
+                    if proc.CommandLine {
+                        cmdLine := Trim(proc.CommandLine)
+                        gotCmd := true
+                        if (SubStr(cmdLine, 1, 1) = '"') {
+                            endQuote := InStr(cmdLine, '"', , 2)
+                            if (endQuote > 0) {
+                                launchArgs := Trim(SubStr(cmdLine, endQuote + 1))
+                            }
+                        } else if (launchPath != "" && SubStr(cmdLine, 1, StrLen(launchPath)) = launchPath) {
+                            launchArgs := Trim(SubStr(cmdLine, StrLen(launchPath) + 1))
+                        } else if RegExMatch(cmdLine, 'i)^(.+?\.exe)(?:\s+|$)(.*)$', &m) {
+                            launchArgs := Trim(m[2])
+                        }
+                        break
+                    }
+                }
+                if gotCmd
+                    break    ; stop after the first (root) process whose CommandLine was read, even when args is ""
+            }
+        } catch as err {
+            GaLog("WMI command-line read failed for " cleanExe ": " err.Message)
         }
 
         ; Store executable path, arguments & working directory BEFORE terminating processes so ExitGameMode can reliably reopen it
+        ; [reopen-fix] remember whether the app ran as administrator: such an app (e.g. HyperHDR) must come back the same way. Started through
+        ; Explorer (normal rights) it shows a UAC prompt, and when that is not answered it simply never starts.
+        wasElevated := (order.Length > 0) ? GaIsProcessElevated(order[1]) : false
         ClosedAppsMap[cleanExe] := {
             exe: cleanExe,
             path: launchPath,
             args: launchArgs,
-            workDir: launchDir
+            workDir: launchDir,
+            elev: wasElevated
         }
 
         ; Build protected PID set BEFORE seeding/expanding/closing so protected processes and trigger games
@@ -1215,27 +1500,87 @@ SuspendAppsForGame(gameExe, cfgOverride := 0) {
 }
 
 ResumeSuspendedApps() {
-    global ClosedAppsMap
+    global ClosedAppsMap, AutoIniPath, GaReopenNote, GaReopenNoteUntil
+    if (ClosedAppsMap.Count = 0) {
+        GaClosedAppsLoad()
+    }
     if (ClosedAppsMap.Count = 0) {
         return
     }
+    started := 0
+    names := ""
+    failed := ""
     for exeName, info in ClosedAppsMap {
         if ProcessExist(info.exe) {
+            GaLog("Skipped reopen (already running): " info.exe)
             continue
         }
         ; Only the exact path recorded before closing is reopened, never a bare exe name
         if (info.path != "" && IsLocalPath(info.path) && FileExist(info.path)) {
             args := info.HasOwnProp("args") ? info.args : ""
             dir := (info.workDir != "" && DirExist(info.workDir)) ? info.workDir : ""
-            if !RunAsDesktopUser(info.path, args, dir) {
-                GaLog("Could not reopen " info.exe)
+            elev := (info.HasOwnProp("elev") && info.elev)
+            GaLog("Reopening " info.exe " | path=" info.path " | args=" args " | elev=" (elev ? 1 : 0) " | admin=" (A_IsAdmin ? 1 : 0))
+
+            launched := false
+            if (A_IsAdmin && elev) {    ; it ran elevated and so do we: start it directly, same rights, no prompt
+                try {
+                    Run('"' info.path '"' (args != "" ? " " args : ""), dir)
+                    launched := true
+                } catch as err {
+                    GaLog("Direct start failed for " info.exe ": " err.Message)
+                }
+            }
+            if !launched {
+                launched := RunAsDesktopUser(info.path, args, dir)
+            }
+            if (!launched && args = "") {    ; second way: let Explorer open the exe (starts it with normal rights as well)
+                try {
+                    Run('explorer.exe "' info.path '"')
+                    launched := true
+                } catch as err {
+                    GaLog("Explorer fallback failed for " info.exe ": " err.Message)
+                }
+            }
+
+            ; Wait briefly to verify the process actually started instead of trusting ShellExecute blindly
+            alive := false
+            if launched {
+                deadline := A_TickCount + 2500
+                while (A_TickCount < deadline) {
+                    if ProcessExist(info.exe) {
+                        alive := true
+                        break
+                    }
+                    Sleep(150)
+                }
+            }
+            if alive {
+                started += 1
+                names .= (names != "" ? ", " : "") RegExReplace(info.exe, "i)\.exe$")
+            } else {
+                GaLog("Reopen NOT confirmed for " info.exe " (dispatched=" (launched ? 1 : 0) ", args=" args ")")
+                failed .= (failed != "" ? ", " : "") RegExReplace(info.exe, "i)\.exe$") " (did not start)"
             }
         } else {
-            GaLog("Not reopened (no usable path was recorded): " info.exe)
+            GaLog("Not reopened (no usable path recorded): " info.exe " | path=" info.path)
+            failed .= (failed != "" ? ", " : "") RegExReplace(info.exe, "i)\.exe$") " (path unknown)"
         }
         Sleep(150)
     }
     ClosedAppsMap.Clear()
+    try IniDelete(AutoIniPath, "ClosedApps")
+    ; Only surface failures on the third status line; log normal reopens quietly
+    if (failed != "") {
+        GaReopenNote := "Not reopened: " failed
+        GaReopenNoteUntil := A_TickCount + 60000
+    } else {
+        if (started > 0) {
+            GaLog("Reopened: " names)
+        }
+        GaReopenNote := ""
+        GaReopenNoteUntil := 0
+    }
 }
 
 ; ==============================================================================
@@ -1687,7 +2032,7 @@ OnToggleGsyncAutomation(ctrl, *) {
     global DraftCfg, AutoUI
     DraftCfg["GsyncEnabled"] := !!ctrl.Value
     if AutoUI.Has("TxtGsyncControl") {
-        AutoUI["TxtGsyncControl"].Text := AutoUI["ChkGsync"].Value ? "G-Sync control: ON" : "G-Sync control: OFF"
+        AutoUI["TxtGsyncControl"].Text := GetGsyncControlStatusText()
     }
     UpdateAutomationControlsState()
     MarkAutomationDirty()
@@ -1703,7 +2048,7 @@ OnDelayChanged(ctrl, *) {
 }
 
 LoadAutomationConfig() {
-    global AutoCfg, AutoIniPath, LastAppliedGsyncState
+    global AutoCfg, AutoIniPath, LastAppliedGsyncState, GsyncStateKnown, LiveGsyncState, GsyncApplyFailed    ; [gsync-fix] the last two were missing: the saved state was written to throw-away locals, so the label/badge never matched the real state
 
     ; [persist-fix] These used to be forced to 0 / empty on every start, so "Enable Game Automation", "Enable G-Sync Automation",
     ; the trigger games and the per-game app lists all reset after every reload. They are now read back from the ini.
@@ -1716,8 +2061,10 @@ LoadAutomationConfig() {
     AutoCfg["NipOn"]        := IniRead(AutoIniPath, "Paths", "NipOn", "")
 
     ; Restore the last state that was really applied (default ON = your normal G-Sync setting)
-    savedGs := StrUpper(IniRead(AutoIniPath, "State", "LastGsyncState", "ON"))
+    savedGs := StrUpper(IniRead(AutoIniPath, "State", "LastGsyncState", ""))
     LastAppliedGsyncState := (savedGs = "OFF") ? "OFF" : "ON"
+    GsyncStateKnown := (savedGs = "OFF" || savedGs = "ON")    ; [gsync-fix] no saved state = unknown, not "ON"
+    LiveGsyncState := GsyncStateKnown ? ((savedGs = "OFF") ? "Disabled" : "Enabled") : "Unknown"
 
     AutoCfg["TriggerGames"] := []
     AutoCfg["PerGameApps"] := Map()
@@ -1739,14 +2086,17 @@ LoadAutomationConfig() {
 }
 
 SaveAutomationConfig() {
-    global AutoCfg, AutoIniPath, LastAppliedGsyncState
+    global AutoCfg, AutoIniPath, LastAppliedGsyncState, GsyncStateKnown
+    try IniDelete(AutoIniPath, "Trust")    ; pressing Apply = "yes, trust the NVPI file as it is now" (re-pinned on its next elevated use)
     IniWrite(AutoCfg["Enabled"], AutoIniPath, "General", "Enabled")
     IniWrite(AutoCfg.Has("GsyncEnabled") ? (AutoCfg["GsyncEnabled"] ? 1 : 0) : 1, AutoIniPath, "General", "GsyncEnabled")
     IniWrite(AutoCfg["ExitDelaySec"], AutoIniPath, "General", "ExitDelaySec")
     IniWrite(AutoCfg["NpiExe"], AutoIniPath, "Paths", "NpiExe")
     IniWrite(AutoCfg["NipOff"], AutoIniPath, "Paths", "NipOff")
     IniWrite(AutoCfg["NipOn"], AutoIniPath, "Paths", "NipOn")
-    IniWrite(LastAppliedGsyncState, AutoIniPath, "State", "LastGsyncState")
+    if GsyncStateKnown {
+        IniWrite(LastAppliedGsyncState, AutoIniPath, "State", "LastGsyncState")
+    }
    IniWrite(GaJoinArray(AutoCfg["TriggerGames"], "|"), AutoIniPath, "Lists", "TriggerGames")
     try IniDelete(AutoIniPath, "GameApps")
 
@@ -1955,11 +2305,11 @@ GaLog(msg) {
 ; ==============================================================================
 ; "ON", "OFF" or "NA" (same source as the text label: the state OLED Engine last applied / detected)
 GaGsyncBadgeState() {
-    global LiveGsyncState, LastAppliedGsyncState, PendingAction, ActionDeadline, AutoCfg
+    global LiveGsyncState, LastAppliedGsyncState, PendingAction, ActionDeadline, AutoCfg, GsyncStateKnown, GsyncApplyFailed
     if (PendingAction != "" && ActionDeadline > 0 && (!AutoCfg.Has("GsyncEnabled") || AutoCfg["GsyncEnabled"])) {
         return PendingAction "|" Max(1, Ceil((ActionDeadline - A_TickCount) / 1000))
     }
-    if (LiveGsyncState = "Unsupported") {
+    if (LiveGsyncState = "Unsupported" || GsyncApplyFailed || !GsyncStateKnown) {
         return "NA"
     }
     if (LiveGsyncState = "Enabled") {
@@ -1973,12 +2323,33 @@ GaGsyncBadgeState() {
 
 ; The window colour, so the rounded corners blend in (RRGGBB as a number)
 GaBadgeBgRgb(ctrl) {
+    try {
+        if DllCall("IsWindowVisible", "Ptr", ctrl.Hwnd, "Int") {
+            rc := Buffer(16, 0)
+            if DllCall("GetWindowRect", "Ptr", ctrl.Hwnd, "Ptr", rc, "Int") {
+                sx := NumGet(rc, 0, "Int") + 2
+                sy := NumGet(rc, 4, "Int") - 4
+                pt := (sx & 0xFFFFFFFF) | (sy << 32)
+                hw := DllCall("WindowFromPoint", "Int64", pt, "Ptr")
+                if (hw && hw != ctrl.Hwnd && (hw = ctrl.Gui.Hwnd || DllCall("IsChild", "Ptr", ctrl.Gui.Hwnd, "Ptr", hw, "Int"))) {
+                    hdc := DllCall("GetDC", "Ptr", 0, "Ptr")
+                    if hdc {
+                        bgr := DllCall("GetPixel", "Ptr", hdc, "Int", sx, "Int", sy, "UInt")
+                        DllCall("ReleaseDC", "Ptr", 0, "Ptr", hdc)
+                        if (bgr != 0xFFFFFFFF) {
+                            return ((bgr & 0xFF) << 16) | (bgr & 0xFF00) | ((bgr >> 16) & 0xFF)
+                        }
+                    }
+                }
+            }
+        }
+    }
     hex := ""
     try hex := ctrl.Gui.BackColor
     if RegExMatch(hex, "i)^(0x)?([0-9a-f]{6})$", &m) {
         return Integer("0x" m[2])
     }
-    return GaIsDarkMode() ? 0x000000 : 0xF0F0F0
+    return GaIsDarkMode() ? 0x202020 : 0xF0F0F0
 }
 
 GaUpdateGsyncBadge(force := false) {
@@ -2031,8 +2402,8 @@ GaGsyncBadgeBitmap(state, bgRgb) {
         fillCol := 0xFF52525B, txtCol := 0xFFE4E4E7, label := "G-SYNC N/A"
     }
     s := A_ScreenDPI / 96
-    w := Round(88 * s)
-    h := Round(20 * s)
+    w := Round(106 * s)
+    h := Round(24 * s)
     d := h - 1
     bmp := 0, gfx := 0, path := 0, brFill := 0, brTxt := 0, fam := 0, font := 0, fmt := 0, hbm := 0
     DllCall("gdiplus\GdipCreateBitmapFromScan0", "Int", w, "Int", h, "Int", 0, "Int", 0x26200A, "Ptr", 0, "Ptr*", &bmp)
@@ -2052,15 +2423,15 @@ GaGsyncBadgeBitmap(state, bgRgb) {
     DllCall("gdiplus\GdipFillPath", "Ptr", gfx, "Ptr", brFill, "Ptr", path)
     ; status dot + text (no wrapping, so the label can never break onto a second line)
     DllCall("gdiplus\GdipCreateSolidFill", "UInt", txtCol, "Ptr*", &brTxt)
-    dot := 7 * s
-    DllCall("gdiplus\GdipFillEllipse", "Ptr", gfx, "Ptr", brTxt, "Float", 9 * s, "Float", (h - dot) / 2, "Float", dot, "Float", dot)
+    dot := 8 * s
+    DllCall("gdiplus\GdipFillEllipse", "Ptr", gfx, "Ptr", brTxt, "Float", 12 * s, "Float", (h - dot) / 2, "Float", dot, "Float", dot)
     DllCall("gdiplus\GdipCreateFontFamilyFromName", "WStr", "Segoe UI", "Ptr", 0, "Ptr*", &fam)
-    DllCall("gdiplus\GdipCreateFont", "Ptr", fam, "Float", 11 * s, "Int", 1, "Int", 2, "Ptr*", &font)    ; bold, size in pixels
+    DllCall("gdiplus\GdipCreateFont", "Ptr", fam, "Float", 12 * s, "Int", 1, "Int", 2, "Ptr*", &font)    ; bold, size in pixels
     DllCall("gdiplus\GdipCreateStringFormat", "Int", 0x1000, "UShort", 0, "Ptr*", &fmt)    ; 0x1000 = no wrap
     DllCall("gdiplus\GdipSetStringFormatAlign", "Ptr", fmt, "Int", 1)
     DllCall("gdiplus\GdipSetStringFormatLineAlign", "Ptr", fmt, "Int", 1)
     rf := Buffer(16, 0)
-    NumPut("Float", 16 * s, "Float", 0, "Float", w - 18 * s, "Float", h, rf)
+    NumPut("Float", 20 * s, "Float", 0, "Float", w - 24 * s, "Float", h, rf)
     DllCall("gdiplus\GdipDrawString", "Ptr", gfx, "WStr", label, "Int", -1, "Ptr", font, "Ptr", rf, "Ptr", fmt, "Ptr", brTxt)
     DllCall("gdiplus\GdipCreateHBITMAPFromBitmap", "Ptr", bmp, "Ptr*", &hbm, "UInt", 0xFF000000 | bgRgb)
     DllCall("gdiplus\GdipDeleteStringFormat", "Ptr", fmt)
@@ -2080,4 +2451,4 @@ GaGsyncBadgeBitmap(state, bgRgb) {
         cache[key] := hbm
     }
     return hbm
-}
+}

@@ -580,7 +580,7 @@ tPopupMon := g.AddText("x42 y226 +0x100", "Popup Monitor")
 ; Builds the Stats tab into g / tabs and returns the controls the Apply and Reset code in OpenSettingsGui needs.
 BuildStatsTab(g, tabs, lay, statsTabIdx, priInfo, monCount, extraIndices, extraSummary, extraTabMap) {
     global Debug_Log_Enabled, SettingsTabTipMap, UI_Dark_Mode, oledActiveMsSinceRefresh, primaryDimBlackoutTriggers, primaryDimmedMs
-    global primaryUndimmedMs, primaryWakeCount, scriptStartTick
+    global primaryUndimmedMs, primaryWakeCount, scriptStartTick, UiTextColorMap
 
     ; --------------------------------------------------------------------------
     ; TAB: STATS (WITH DEBUG TELEMETRY, LOG PATH & OPEN LOG BUTTON)
@@ -589,15 +589,36 @@ BuildStatsTab(g, tabs, lay, statsTabIdx, priInfo, monCount, extraIndices, extraS
     tabs.UseTab(statsTabIdx)
     boxStPri := AddSectionBox(g, lay.bx, 46, lay.bw, 150, "Monitor 1 Stats", UI_Dark_Mode)
     RegisterGroupTitleTip(boxStPri, 150, priInfo)
-    txtStPri1 := g.AddText("x42 y68 w" lay.iw " +0x100", "Dimmed / Blackout: " FormatDuration(primaryDimmedMs) "  |  Active: " FormatDuration(primaryUndimmedMs))
-    txtStPri2 := g.AddText("x42 y92 w" lay.iw " +0x100", "Dim / Blackout Triggers: " primaryDimBlackoutTriggers "  |  Wakes: " primaryWakeCount)
-    txtStPri3 := g.AddText("x42 y116 w" lay.iw " +0x100", "Active time since refresh: " FormatDuration(oledActiveMsSinceRefresh))
-    txtStPri4 := g.AddText("x42 y140 w" lay.iw " +0x100", "Session uptime: " FormatDuration(A_TickCount - scriptStartTick))
+    ; Monitor 1: six stat tiles (small caption above a larger value), three per row. The first row carries the same tray icons
+    ; as the Help tab legend; values are coloured to match (Dimmed blue, Active green, since-refresh yellow).
+    tileW := lay.iw // 3
+    MakeStatTile(colIdx, rowIdx, caption, initText, iconBadge, iconDim, withIcon, colDark, colLight) {
+        tx := 42 + colIdx * tileW
+        ty := 68 + rowIdx * 44
+        if withIcon {
+            hIc := GetCachedStateIcon(iconBadge, iconDim)
+            if hIc {
+                g.AddPicture("x" tx " y" (ty + 6) " w24 h24", "HICON:*" hIc)
+            }
+        }
+        capCtl := g.AddText("x" (tx + 32) " y" ty " w" (tileW - 40) " h16 +0x100", caption)
+        valCtl := g.AddText("x" (tx + 32) " y" (ty + 17) " w" (tileW - 40) " h24 +0x100", initText)
+        StyleControlTheme(capCtl, UI_Dark_Mode, true)
+        StyleControlTheme(valCtl, UI_Dark_Mode)
+        valCtl.SetFont("s11 bold", "Segoe UI")
+        if (colDark != "") {
+            UiTextColorMap[valCtl.Hwnd] := UI_Dark_Mode ? colDark : colLight
+        }
+        return valCtl
+    }
+    statTiles := Map()
+    statTiles["dim"]   := MakeStatTile(0, 0, "Dimmed / blackout time", FormatDuration(primaryDimmedMs), 0, 2, true, 0x5AC8FA, 0x0A6FD0)
+    statTiles["act"]   := MakeStatTile(1, 0, "Active time", FormatDuration(primaryUndimmedMs), 0, 0, true, 0x6EE7B7, 0x0F8A5F)
+    statTiles["since"] := MakeStatTile(2, 0, "Active since pixel refresh", FormatDuration(oledActiveMsSinceRefresh), 1, 0, true, 0xFFD60A, 0xB58900)
+    statTiles["trig"]  := MakeStatTile(0, 1, "Dim / blackout triggers", primaryDimBlackoutTriggers, 0, 0, false, "", "")
+    statTiles["wake"]  := MakeStatTile(1, 1, "Wakes", primaryWakeCount, 0, 0, false, "", "")
+    statTiles["up"]    := MakeStatTile(2, 1, "Session uptime", FormatDuration(A_TickCount - scriptStartTick), 0, 0, false, "", "")
     btnResetStPri := g.AddButton("x" (lay.ir - 126) " y160 w126 h26", "Reset Monitor 1")
-    StyleControlTheme(txtStPri1, UI_Dark_Mode)
-    StyleControlTheme(txtStPri2, UI_Dark_Mode)
-    StyleControlTheme(txtStPri3, UI_Dark_Mode, true)
-    StyleControlTheme(txtStPri4, UI_Dark_Mode, true)
     StyleControlTheme(btnResetStPri, UI_Dark_Mode)
     RegisterTip(btnResetStPri, "Resets Monitor 1 dimmed/active time, triggers, wakes, and active time since pixel refresh.")
 
@@ -618,7 +639,8 @@ BuildStatsTab(g, tabs, lay, statsTabIdx, priInfo, monCount, extraIndices, extraS
     }
     statRows := Max(1, statIdxList.Length)
     statPitch := 26    ; row spacing of the per-monitor lines (Monitor 1 box uses 24)
-    statBtnY := 224 + statPitch * statRows + 8
+    statRowsTop := (statIdxList.Length > 0) ? 248 : 224    ; with extra monitors a column header row sits above the rows
+    statBtnY := statRowsTop + statPitch * statRows + 8
     statBoxH := (statBtnY + 26 + 10) - 202
     statDy := statBoxH - 118
     boxStSec := AddSectionBox(g, lay.bx, 202, lay.bw, statBoxH, extraStatTitle, UI_Dark_Mode)
@@ -629,10 +651,31 @@ BuildStatsTab(g, tabs, lay, statsTabIdx, priInfo, monCount, extraIndices, extraS
         StyleControlTheme(c, UI_Dark_Mode)
         statSecRows.Push({idx: 0, ctrl: c})
     } else {
+        ; Aligned table: header row (Dimmed / Active / Triggers / Wakes) and one row per extra monitor
+        nameW := 92
+        restW := lay.iw - nameW
+        colX := [42, 42 + nameW, 42 + nameW + Round(restW * 0.30), 42 + nameW + Round(restW * 0.60), 42 + nameW + Round(restW * 0.80)]
+        colW := [nameW - 8, Round(restW * 0.30) - 8, Round(restW * 0.30) - 8, Round(restW * 0.20) - 8, Round(restW * 0.20) - 8]
+        headTexts := ["Monitor", "Dimmed / blackout", "Active", "Triggers", "Wakes"]
+        for hi, headText in headTexts {
+            hc := g.AddText("x" colX[hi] " y226 w" colW[hi] " h18 +0x100", headText)
+            StyleControlTheme(hc, UI_Dark_Mode, true)
+        }
         for mIdxStat in statIdxList {
-            c := g.AddText("x42 y" (224 + statPitch * (A_Index - 1)) " w" lay.iw " +0x100", StatsExtraRowText(mIdxStat))
-            StyleControlTheme(c, UI_Dark_Mode)
-            statSecRows.Push({idx: mIdxStat, ctrl: c})
+            ry := statRowsTop + statPitch * (A_Index - 1)
+            vals := StatsExtraRowValues(mIdxStat)
+            nameC := g.AddText("x" colX[1] " y" ry " w" colW[1] " h22 +0x100", "Monitor " mIdxStat)
+            dimC  := g.AddText("x" colX[2] " y" ry " w" colW[2] " h22 +0x100", vals[1])
+            actC  := g.AddText("x" colX[3] " y" ry " w" colW[3] " h22 +0x100", vals[2])
+            trigC := g.AddText("x" colX[4] " y" ry " w" colW[4] " h22 +0x100", vals[3])
+            wakeC := g.AddText("x" colX[5] " y" ry " w" colW[5] " h22 +0x100", vals[4])
+            for rc in [nameC, dimC, actC, trigC, wakeC] {
+                StyleControlTheme(rc, UI_Dark_Mode)
+            }
+            nameC.SetFont("s9.5 bold", "Segoe UI")
+            UiTextColorMap[dimC.Hwnd] := UI_Dark_Mode ? 0x5AC8FA : 0x0A6FD0
+            UiTextColorMap[actC.Hwnd] := UI_Dark_Mode ? 0x6EE7B7 : 0x0F8A5F
+            statSecRows.Push({idx: mIdxStat, ctrl: nameC, name: nameC, dim: dimC, act: actC, trig: trigC, wake: wakeC})
             ; hover tip per monitor: the same text the monitor's own tab shows (name, resolution, ...)
             rowTip := ""
             if extraTabMap.Has(mIdxStat) {
@@ -647,7 +690,9 @@ BuildStatsTab(g, tabs, lay, statsTabIdx, priInfo, monCount, extraIndices, extraS
             if !InStr(rowTip, "Monitor " mIdxStat) {
                 rowTip := "Monitor " mIdxStat ": " rowTip
             }
-            RegisterTip(c, rowTip)
+            for rc in [nameC, dimC, actC, trigC, wakeC] {
+                RegisterTip(rc, rowTip)
+            }
             statTips.Push(rowTip)
         }
     }
@@ -680,9 +725,9 @@ BuildStatsTab(g, tabs, lay, statsTabIdx, priInfo, monCount, extraIndices, extraS
     wkY := 326 + statDy
     boxWk := AddSectionBox(g, lay.bx, wkY, lay.bw, 76, "Weekly Report && Export", UI_Dark_Mode)
     txtWkHint := g.AddText("x42 y" (wkY + 22) " w" lay.iw " +0x100", "Per-day dim / active time, wakes and pixel refreshes. Built only when you click.")
-    btnWkOpen := g.AddButton("x42 y" (wkY + 42) " w160 h26", "Open Weekly Report")
+    btnWkOpen := g.AddButton("x42 y" (wkY + 42) " w178 h26", "📊  Open Weekly Report")
     wkExpLabels := UsageStats.ExportLabels(false)
-    btnWkCsv  := g.AddButton("x+8 yp w110 h26", "Export CSV")
+    btnWkCsv  := g.AddButton("x+8 yp w126 h26", "📄  Export CSV")
     ddlWkCsv  := g.AddDropDownList("x+8 yp+1 w190 r" wkExpLabels.Length " Choose" wkExpLabels.Length, wkExpLabels)
     StyleControlTheme(txtWkHint, UI_Dark_Mode, true)
     StyleControlTheme(btnWkOpen, UI_Dark_Mode)
@@ -703,7 +748,7 @@ BuildStatsTab(g, tabs, lay, statsTabIdx, priInfo, monCount, extraIndices, extraS
     RegisterTip(chkDebugLog, "Appends state, display mode, session lock, and dim/wake events to the configured log file.")
     chkDebugLog.OnEvent("Click", MarkSettingsDirty)
 
-    btnOpenDbgLog := g.AddButton("x" (lay.ir - 114) " y" (345 + statDy) " w114 h26", "Open Log")
+    btnOpenDbgLog := g.AddButton("x" (lay.ir - 114) " y" (345 + statDy) " w114 h26", "📂  Open Log")
     StyleControlTheme(btnOpenDbgLog, UI_Dark_Mode)
     RegisterTip(btnOpenDbgLog, "Opens the debug log file in your default text editor.")
     btnOpenDbgLog.OnEvent("Click", (*) => OpenDebugLogFile(edtDbgLogPath.Value))
@@ -728,7 +773,7 @@ BuildStatsTab(g, tabs, lay, statsTabIdx, priInfo, monCount, extraIndices, extraS
 
     refreshStatsTabLabels := (*) => StatsTabFillLabels()
 
-    RegisterStatsTabLive(statsTabIdx, txtStPri1, txtStPri2, txtStPri3, txtStPri4, statSecRows)
+    RegisterStatsTabLive(statsTabIdx, statTiles, statSecRows)
     btnResetStPri.OnEvent("Click", (*) => (
         ResetMonitor1Stats(),
         refreshStatsTabLabels()
@@ -777,7 +822,7 @@ GetSafePopupMonitorWorkArea(targetMonIdx) {
 CloseRefreshPromptGui(*) {
     global RefreshPromptGui, lastHoveredKey
     lastHoveredKey := ""
-    ToolTip()
+    FloatTipHide()
     if IsObject(RefreshPromptGui) {
         try RefreshPromptGui.Destroy()
     }
@@ -996,9 +1041,39 @@ ShowOledCareStatus(*) {
 
 ; Settings > Stats tab: the numbers tick once a second, but only while Settings is open, on screen (not minimized / hidden) and
 ; showing the Stats tab. Anywhere else the timer does nothing. Text is only written when it changed.
-RegisterStatsTabLive(tabIdx, pri1, pri2, pri3, pri4, secRows) {
+RegisterStatsTabLive(tabIdx, tiles, secRows) {
     global StatsTabRefs
-    StatsTabRefs := {tab: tabIdx, pri1: pri1, pri2: pri2, pri3: pri3, pri4: pri4, rows: secRows}
+    StatsTabRefs := {tab: tabIdx, tiles: tiles, rows: secRows}
+}
+
+; One tray-style state icon per (badge, dim) pair, drawn once and reused every time Settings opens (destroyed on exit with the rest)
+GetCachedStateIcon(badge, dim) {
+    static cache := Map()
+    global aboutLegendIcons
+    key := badge "," dim
+    if !cache.Has(key) {
+        h := CreateMinimalistMonitorIcon(badge, dim)
+        if !h {
+            return 0
+        }
+        cache[key] := h
+        aboutLegendIcons.Push(h)
+    }
+    return cache[key]
+}
+
+; The four values of one extra-monitor row on the Stats tab: [dimmed, active, triggers, wakes]
+StatsExtraRowValues(idx) {
+    if (STATS_TEST_FAKE_MONITORS > 1) {    ; layout test: worst-case long sample text
+        return ["99d 23h 59m 59s", "99d 23h 59m 59s", "99999", "99999"]
+    }
+    m := ExtraMonStatsMap()
+    dim := 0, und := 0, trig := 0, wake := 0
+    if m.Has(idx) {
+        st := m[idx]
+        dim := st.dim, und := st.undim, trig := st.trig, wake := st.wake
+    }
+    return [FormatDuration(dim), FormatDuration(und), trig, wake]
 }
 
 ; Stats tab "Reset" for the extra monitors: choice 1 = all of them, choice 2.. = one monitor from the list (no drop-down = all).
@@ -1070,13 +1145,20 @@ StatsTabFillLabels() {
         return
     }
     r := StatsTabRefs
-    StatsSetText(r.pri1, "Dimmed / Blackout: " FormatDuration(primaryDimmedMs) "  |  Active: " FormatDuration(primaryUndimmedMs))
-    StatsSetText(r.pri2, "Dim / Blackout Triggers: " primaryDimBlackoutTriggers "  |  Wakes: " primaryWakeCount)
-    StatsSetText(r.pri3, "Active time since refresh: " FormatDuration(oledActiveMsSinceRefresh))
-    StatsSetText(r.pri4, "Session uptime: " FormatDuration(A_TickCount - scriptStartTick))
+    tl := r.tiles
+    StatsSetText(tl["dim"], FormatDuration(primaryDimmedMs))
+    StatsSetText(tl["act"], FormatDuration(primaryUndimmedMs))
+    StatsSetText(tl["since"], FormatDuration(oledActiveMsSinceRefresh))
+    StatsSetText(tl["trig"], primaryDimBlackoutTriggers)
+    StatsSetText(tl["wake"], primaryWakeCount)
+    StatsSetText(tl["up"], FormatDuration(A_TickCount - scriptStartTick))
     for row in r.rows {
         if (row.idx > 0) {
-            StatsSetText(row.ctrl, StatsExtraRowText(row.idx))
+            v := StatsExtraRowValues(row.idx)
+            StatsSetText(row.dim, v[1])
+            StatsSetText(row.act, v[2])
+            StatsSetText(row.trig, v[3])
+            StatsSetText(row.wake, v[4])
         }
     }
 }
@@ -1111,7 +1193,7 @@ CloseStatsPromptGui(*) {
         SetTimer(RefreshStatsGuiFields, 0)
     }
     lastHoveredKey := ""
-    ToolTip()
+    FloatTipHide()
     if IsObject(StatsPromptGui) {
         try StatsPromptGui.gui.Destroy()
     }

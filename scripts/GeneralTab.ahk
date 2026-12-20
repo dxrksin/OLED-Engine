@@ -181,9 +181,9 @@ BuildGeneralTab(g, tabs, lay, iconsTabIdx) {
         . "Add the .exe name of any player or browser that is missing. Leave a box blank to use the built-in list."
     RegisterGroupTitleTip(boxMediaBrowsers, 250, tipMediaBrowsers)
     tMediaLbl := g.AddText("x42 y442 w70 +0x100", "Players")
-    edtMediaPlayers := g.AddEdit("x116 y438 w" (lay.iw - 74) " h56 Multi", GetMediaPlayersListText())
-    tBrowserLbl := g.AddText("x42 y504 w70 +0x100", "Browsers")
-    edtBrowsers := g.AddEdit("x116 y500 w" (lay.iw - 74) " h30 Multi", GetBrowsersListText())
+    edtMediaPlayers := g.AddEdit("x116 y438 w" (lay.iw - 74) " h42 Multi", GetMediaPlayersListText())
+    tBrowserLbl := g.AddText("x42 y490 w70 +0x100", "Browsers")
+    edtBrowsers := g.AddEdit("x116 y486 w" (lay.iw - 74) " h44 Multi", GetBrowsersListText())
     for c in [tMediaLbl, edtMediaPlayers, tBrowserLbl, edtBrowsers] {
         StyleControlTheme(c, UI_Dark_Mode)
     }

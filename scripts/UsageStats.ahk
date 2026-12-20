@@ -40,17 +40,18 @@ class UsageStats {
     static _CurE    := ""
     static _Lines   := []
     static _TipFn   := ""
-    static _TipCol  := 0
+    static _TipKey  := ""
     static _HeadTips := [
         "Date`nThe calendar day of this row. Days with no recorded usage show dashes.",
         "Active`nTime the screen was on and NOT dimmed or blacked out (normal use).`nThis is the time that counts toward the pixel-refresh timer.",
+        "Dimmed`nTotal time the screen was dimmed or blacked out (idle dim + manual dim + blackout).",
         "Idle dim`nTime the screen was dimmed automatically because you were idle.",
         "Manual dim`nTime the screen was dimmed by hand (hotkey, tray menu or button).",
         "Blackout`nTime spent in manual blackout (screen fully covered).",
-        "Dim %`nShare of the recorded time spent dimmed or blacked out:`n(Idle dim + Manual + Blackout) / total time. Higher = more burn-in protection.",
-        "Triggers`nHow many times a dim or blackout started that day`n(each time the screen went from normal to dimmed / blacked out).",
+        "Dim %`nShare of the recorded time spent dimmed or blacked out.`nHigher = more burn-in protection.",
+        "Dim events`nHow many times the screen dimmed or blacked out that day.",
         "Wakes`nHow many times the screen returned to normal after being dimmed or blacked out.",
-        "Longest active stretch`nThe longest unbroken run of active time that day. Locking or sleeping the PC ends a stretch."
+        "Longest`nThe longest unbroken run of active time that day. Locking or sleeping the PC ends a stretch."
     ]
     static _ExpLabels := ["Today", "Last 7 days", "Last 14 days (2 weeks)", "Last 30 days (1 month)", "Last 90 days", "This month", "Last month", "This year", "All recorded"]
     static _ExpKeys   := ["today", "7", "14", "30", "90", "thismonth", "lastmonth", "thisyear", "all"]
@@ -376,39 +377,84 @@ class UsageStats {
         ctl := Map()
         UsageStats._Ctl := ctl
 
+        ; ---- row 1: what to show ----
         tP := g.AddText("x16 y18 w46 +0x100", "Period")
         ddlP := g.AddDropDownList("x64 y14 w176 Choose1", ["This week (Mon-Sun)", "Last week", "Last 7 days", "Last 30 days", "All recorded"])
         tM := g.AddText("x258 y18 w56 +0x100", "Monitor")
         ddlM := g.AddDropDownList("x316 y14 w190 Choose" defIdx, labels)
-        btnChart := g.AddButton("x516 y13 w120 h26", "Charts...")
+        btnChart := g.AddButton("x596 y13 w120 h26", "Charts...")
 
-        AddSectionBox(g, 16, 48, 644, 222, "Summary", dark)
-        lineCtrls := []
-        Loop 10 {
-            c := g.AddText("x28 y" (70 + (A_Index - 1) * 19) " w616 +0x100", "")
-            StyleControlTheme(c, dark, A_Index >= 7)
-            lineCtrls.Push(c)
+        ; ---- row 2: one muted line saying which dates these numbers cover ----
+        subT := UsageStats._Txt(g, "x16 y52 w700 h18", "", 9, false, true, dark)
+
+        ; ---- row 3: four headline cards ----
+        tileDefs := [["Active time", "2ECC71"], ["Dimmed time", "F5B041"], ["Dim events", "5DADE2"], ["Longest stretch", "48C9B0"]]
+        tips := Map()    ; control hwnd -> hover text (shown with the themed FloatTip bubble)
+        tileTips := [
+            "Active time`nTime the screen was on and NOT dimmed (normal use).`nThis is the time that counts toward the pixel-refresh timer.",
+            "Dimmed time`nTime the screen was dimmed or blacked out: idle dim + manual dim + manual blackout.`nThe percentage is its share of all recorded time.",
+            "Dim events`nHow many times the screen dimmed or blacked out.`nWakes = how many times it came back to normal afterwards.",
+            "Longest stretch`nThe longest unbroken run of normal use.`nLocking or sleeping the PC ends a stretch."
+        ]
+        rowTips := [
+            "Busiest / quietest`nThe days in this period with the most and the least active time.",
+            "Dimmed by`nWhere the dimmed time came from: automatic idle dim, manual dim (hotkey, tray, button) or manual blackout.",
+            "Pixel refresh`nHow many pixel refreshes were done in this period, and when the last one was.",
+            "Next refresh`nActive time since the last pixel refresh compared with your reminder target, and an estimate of when the next one is due at this period's pace."
+        ]
+        tiles := []
+        for i, d in tileDefs {
+            tx := 16 + (i - 1) * 179
+            bar := g.AddProgress("x" tx " y84 w163 h3 -E0x20000 Background" d[2])
+            lab := UsageStats._Txt(g, "x" tx " y92 w163 h16", d[1], 9, false, true, dark)
+            tipTxt := tileTips[i]
+            tips[lab.Hwnd] := tipTxt
+            val := UsageStats._Txt(g, "x" tx " y108 w163 h32", "-", 18, true, false, dark)
+            s1  := UsageStats._Txt(g, "x" tx " y142 w163 h18", "", 9, false, true, dark)
+            s2  := UsageStats._Txt(g, "x" tx " y160 w163 h18", "", 9, false, true, dark)
+            tips[val.Hwnd] := tipTxt
+            tips[s1.Hwnd] := tipTxt
+            tips[s2.Hwnd] := tipTxt
+            tiles.Push([val, s1, s2])
         }
 
-        AddSectionBox(g, 16, 278, 644, 224, "Daily breakdown", dark)
-        lv := g.AddListView("x28 y300 w616 h192 -Multi -HScroll Grid NoSortHdr", ["Date", "Active", "Idle dim", "Manual", "Blackout", "Dim %", "Trig.", "Wakes", "Longest"])
-        for i, w in [112, 64, 64, 64, 64, 50, 46, 48, 68] {
-            lv.ModifyCol(i, (i = 1) ? w : (w " Right"))    ; numbers right-aligned so columns are easy to compare
+        ; ---- row 4: short detail rows (label + value) ----
+        dRows := []
+        for i, nm in ["Busiest / quietest", "Dimmed by", "Pixel refresh", "Next refresh"] {
+            ry := 194 + (i - 1) * 22
+            rl := UsageStats._Txt(g, "x16 y" ry " w120 h18", nm, 9.5, false, true, dark)
+            rv := UsageStats._Txt(g, "x140 y" ry " w576 h18", "", 9.5, false, false, dark)
+            tips[rl.Hwnd] := rowTips[i]
+            tips[rv.Hwnd] := rowTips[i]
+            dRows.Push(rv)
         }
 
-        btnCsv   := g.AddButton("x16 y512 w100 h28", "Export CSV")
-        ddlExp   := g.AddDropDownList("x+8 yp+2 w210 r10 Choose1", UsageStats.ExportLabels(true))
-        btnCopy  := g.AddButton("x+8 yp-2 w120 h28", "Copy summary")
-        btnClose := g.AddButton("x+8 yp w84 h28 Default", "Close")
+        ; ---- row 5: daily table ----
+        UsageStats._Txt(g, "x16 y294 w200 h20", "Daily breakdown", 9.5, true, false, dark)
+        chkMore := g.AddCheckBox("x556 y292 w160 h22 Right", "More columns")
+        lv := g.AddListView("x16 y320 w700 h214 -Multi -HScroll Grid NoSortHdr", ["Date", "Active", "Dimmed", "Idle dim", "Manual", "Blackout", "Dim %", "Dim events", "Wakes", "Longest"])
+        UsageStats._SetCols(lv, false)
 
-        for c in [tP, tM, ddlP, ddlM, btnChart, lv, ddlExp, btnCsv, btnCopy, btnClose] {
+        ; ---- bottom bar ----
+        btnCsv   := g.AddButton("x16 y548 w100 h28", "Export CSV")
+        ddlExp   := g.AddDropDownList("x124 y550 w200 r10 Choose1", UsageStats.ExportLabels(true))
+        btnCopy  := g.AddButton("x332 y548 w120 h28", "Copy summary")
+        btnClose := g.AddButton("x626 y548 w90 h28 Default", "Close")
+
+        for c in [tP, tM, ddlP, ddlM, btnChart, lv, ddlExp, btnCsv, btnCopy, btnClose, chkMore] {
             StyleControlTheme(c, dark)
         }
         ctl["ddlP"] := ddlP
         ctl["ddlM"] := ddlM
-        ctl["lines"] := lineCtrls
+        ctl["sub"] := subT
+        ctl["tiles"] := tiles
+        ctl["rows"] := dRows
         ctl["lv"] := lv
+        ctl["more"] := chkMore
+        tips[chkMore.Hwnd] := "More columns`nAlso show idle dim, manual dim, blackout and wakes for each day."
+        ctl["tips"] := tips
 
+        chkMore.OnEvent("Click", (*) => UsageStats._SetCols(lv, chkMore.Value = 1))
         ddlP.OnEvent("Change", (*) => UsageStats._Update())
         ddlM.OnEvent("Change", (*) => UsageStats._Update())
         btnCsv.OnEvent("Click", (*) => UsageStats.ExportByIndex(ddlExp.Value, true))
@@ -420,7 +466,7 @@ class UsageStats {
         g.OnEvent("Escape", (*) => UsageStats._Close())
         UsageStats._Gui := g
 
-        UsageStats._TipCol := 0
+        UsageStats._TipKey := ""
         UsageStats._TipFn := ObjBindMethod(UsageStats, "_HeaderTip")
         SetTimer(UsageStats._TipFn, 120)    ; only while this window is open
 
@@ -428,11 +474,30 @@ class UsageStats {
         ShowWithFade(g, "AutoSize Center")
     }
 
+    ; Themed text control: size, bold, muted (secondary colour) or normal
+    static _Txt(g, opts, text, size, bold, muted, dark) {
+        global ThemeTextRgb, ThemeMutedRgb
+        c := g.AddText(opts " +0x100", text)
+        hex := Format("{:06X}", muted ? ThemeMutedRgb : ThemeTextRgb)
+        c.SetFont("s" size (bold ? " bold" : " norm") " c" hex, "Segoe UI")
+        return c
+    }
+
+    ; Simple view = Date, Active, Dimmed, Dim %, Triggers, Longest.
+    ; Detailed view also shows idle dim / manual / blackout / wakes (a width of 0 hides a column).
+    static _SetCols(lv, showMore) {
+        widths := showMore ? [104, 62, 62, 60, 60, 66, 52, 82, 50, 62] : [170, 115, 115, 0, 0, 0, 90, 100, 0, 85]
+        for i, w in widths {
+            lv.ModifyCol(i, (i = 1) ? w : (w " Right"))    ; numbers right-aligned so columns are easy to compare
+        }
+    }
+
     static _Close() {
         if IsObject(UsageStats._TipFn) {
             SetTimer(UsageStats._TipFn, 0)
             UsageStats._TipFn := ""
-            ToolTip(, , , 7)
+            UsageStats._TipKey := ""
+            FloatTipHide()
         }
         g := UsageStats._Gui
         UsageStats._Gui := ""
@@ -443,46 +508,46 @@ class UsageStats {
         }
     }
 
-    ; Shows a short explanation while the mouse rests on a column header of the daily table
+    ; Themed hover bubble (FloatTip) for the daily-table column headers and for the cards / rows / checkbox of this window
     static _HeaderTip() {
-        CoordMode("ToolTip", "Screen")    ; AHK v2 default is Client (relative to the active window); the position below is a screen position
         g := UsageStats._Gui
         ctl := UsageStats._Ctl
         if (!IsObject(g) || !ctl.Has("lv")) {
             return
         }
-        col := 0
-        cx := 0, cy := 0
+        key := ""
+        text := ""
         try {
-            lvHwnd := ctl["lv"].Hwnd
             pt := Buffer(8, 0)
             DllCall("GetCursorPos", "Ptr", pt.Ptr)
             cx := NumGet(pt, 0, "Int")
             cy := NumGet(pt, 4, "Int")
-            hdr := DllCall("SendMessageW", "Ptr", lvHwnd, "UInt", 0x101F, "Ptr", 0, "Ptr", 0, "Ptr")    ; LVM_GETHEADER
             hUnder := DllCall("WindowFromPoint", "Int64", (cx & 0xFFFFFFFF) | (cy << 32), "Ptr")
+            hdr := DllCall("SendMessageW", "Ptr", ctl["lv"].Hwnd, "UInt", 0x101F, "Ptr", 0, "Ptr", 0, "Ptr")    ; LVM_GETHEADER
             if (hdr && hUnder = hdr) {
                 DllCall("ScreenToClient", "Ptr", hdr, "Ptr", pt.Ptr)
                 hit := Buffer(16, 0)    ; HDHITTESTINFO: POINT pt, UINT flags, int iItem
                 NumPut("Int", NumGet(pt, 0, "Int"), hit, 0)
                 NumPut("Int", NumGet(pt, 4, "Int"), hit, 4)
                 DllCall("SendMessageW", "Ptr", hdr, "UInt", 0x1206, "Ptr", 0, "Ptr", hit.Ptr, "Ptr")    ; HDM_HITTEST
-                if (NumGet(hit, 8, "UInt") & 0x6) {    ; on a header item (or its divider)
-                    col := NumGet(hit, 12, "Int") + 1
+                col := NumGet(hit, 12, "Int") + 1
+                if ((NumGet(hit, 8, "UInt") & 0x6) && col >= 1 && col <= UsageStats._HeadTips.Length) {
+                    key := "col" col
+                    text := UsageStats._HeadTips[col]
                 }
+            } else if (ctl["tips"].Has(hUnder)) {
+                key := "ctl" hUnder
+                text := ctl["tips"][hUnder]
             }
         }
-        if (col < 1 || col > UsageStats._HeadTips.Length) {
-            col := 0
-        }
-        if (col = UsageStats._TipCol) {
+        if (key = UsageStats._TipKey) {
             return
         }
-        UsageStats._TipCol := col
-        if (col = 0) {
-            ToolTip(, , , 7)
+        UsageStats._TipKey := key
+        if (key = "") {
+            FloatTipHide()
         } else {
-            ToolTip(UsageStats._HeadTips[col], cx + 14, cy + 24, 7)
+            FloatTipShow(text)
         }
     }
 
@@ -559,7 +624,7 @@ class UsageStats {
             L.Push("Active (screen on):  " FormatDuration(agg.act, false) "     |     avg " FormatDuration(avgAct, false) " / day" (actDelta != "" ? "     |     " actDelta " vs previous period" : ""))
             L.Push("Dimmed / blackout:  " FormatDuration(dimMs, false) "     |     dim ratio " Round(pct, 1) "%" (dimDelta != "" ? "     |     " dimDelta " vs previous period" : ""))
             L.Push("        Idle dim " FormatDuration(agg.idle, false) "     |     Manual dim " FormatDuration(agg.man, false) "     |     Manual blackout " FormatDuration(agg.blk, false))
-            L.Push("Dim / blackout triggers:  " agg.trig "     |     Wakes:  " agg.wake "     |     avg " Round(agg.trig / agg.days, 1) " triggers / day")
+            L.Push("Dim events:  " agg.trig "     |     Wakes:  " agg.wake "     |     avg " Round(agg.trig / agg.days, 1) " events / day")
             L.Push("Longest active stretch:  " FormatDuration(agg.lng, false) (agg.lngDay != "" ? "   (" UsageStats._DayLabel(agg.lngDay) ")" : ""))
             busy := (agg.busyDay != "") ? ("Busiest:  " UsageStats._DayLabel(agg.busyDay) "  (" FormatDuration(agg.busyAct, false) ")") : ""
             quiet := (agg.days > 1 && agg.quietDay != "") ? ("     |     Quietest:  " UsageStats._DayLabel(agg.quietDay) "  (" FormatDuration(agg.quietAct, false) ")") : ""
@@ -575,12 +640,67 @@ class UsageStats {
             }
             avgAtRef := (agg.ref > 0) ? ("     |     avg active time at refresh " FormatDuration(agg.refMs // agg.ref, false)) : ""
             L.Push("Pixel refreshes this period:  " agg.ref "     |     last:  " lastTxt avgAtRef)
-            L.Push(UsageStats._RefreshLine(pri))
+            L.Push("Since last refresh:  " UsageStats._RefreshLine(pri))
             L.Push("Compared with:  " (per.ps != "" ? (UsageStats._D(per.ps) "  to  " UsageStats._D(per.pe) "  (previous period)") : "nothing (all-time view)"))
         }
         UsageStats._Lines := L
-        for i, c in ctl["lines"] {
-            StatsSetText(c, (i <= L.Length) ? L[i] : "")
+
+        ; ---- cards + detail rows ----
+        tiles := ctl["tiles"]
+        rows := ctl["rows"]
+        if (agg.days = 0) {
+            StatsSetText(ctl["sub"], "No usage recorded for this period yet. History is collected while OLED Engine runs.")
+            for t in tiles {
+                StatsSetText(t[1], "-")
+                StatsSetText(t[2], "")
+                StatsSetText(t[3], "")
+            }
+            for c in rows {
+                StatsSetText(c, "")
+            }
+        } else {
+            n := agg.days
+            dimMs := agg.idle + agg.man + agg.blk
+            actDelta := (prev != "") ? UsageStats._Pct(agg.act, prev.act) : ""
+            dimDelta := (prev != "") ? UsageStats._Pct(dimMs, prev.idle + prev.man + prev.blk) : ""
+            sub := UsageStats._D(per.s) " to " UsageStats._D(per.e) "   |   " n " day" (n = 1 ? "" : "s") " with data"
+            if (per.ps != "") {
+                sub .= "   |   change compared with " UsageStats._D(per.ps) " to " UsageStats._D(per.pe)
+            }
+            StatsSetText(ctl["sub"], sub)
+
+            StatsSetText(tiles[1][1], FormatDuration(agg.act, false))
+            StatsSetText(tiles[1][2], "avg " FormatDuration(agg.act // n, false) " / day")
+            StatsSetText(tiles[1][3], actDelta != "" ? (actDelta " vs previous") : "")
+
+            StatsSetText(tiles[2][1], FormatDuration(dimMs, false))
+            StatsSetText(tiles[2][2], Round(UsageStats._DimPct(agg), 1) "% of recorded time")
+            StatsSetText(tiles[2][3], dimDelta != "" ? (dimDelta " vs previous") : "")
+
+            StatsSetText(tiles[3][1], agg.trig)
+            StatsSetText(tiles[3][2], agg.wake " wakes")
+            StatsSetText(tiles[3][3], "avg " Round(agg.trig / n, 1) " / day")
+
+            StatsSetText(tiles[4][1], FormatDuration(agg.lng, false))
+            StatsSetText(tiles[4][2], agg.lngDay != "" ? UsageStats._DayLabel(agg.lngDay) : "")
+            StatsSetText(tiles[4][3], "without a break")
+
+            bq := (agg.busyDay != "") ? (UsageStats._DayLabel(agg.busyDay) " (" FormatDuration(agg.busyAct, false) ")") : "-"
+            if (n > 1 && agg.quietDay != "") {
+                bq .= "     |     " UsageStats._DayLabel(agg.quietDay) " (" FormatDuration(agg.quietAct, false) ")"
+            }
+            StatsSetText(rows[1], bq)
+            StatsSetText(rows[2], "Idle dim " FormatDuration(agg.idle, false) "     |     Manual dim " FormatDuration(agg.man, false) "     |     Manual blackout " FormatDuration(agg.blk, false))
+
+            lastTxt := "no refresh recorded yet"
+            stamp := ""
+            try stamp := IniRead(UsageStats._Ini(), "Meta", "LastRefresh", "")
+            if RegExMatch(stamp, "^\d{14}$") {
+                ago := DateDiff(A_Now, stamp, "Days")
+                lastTxt := "last " FormatTime(stamp, "dd/MM/yyyy") " (" (ago <= 0 ? "today" : ago " day" (ago = 1 ? "" : "s") " ago") ")"
+            }
+            StatsSetText(rows[3], agg.ref " this period     |     " lastTxt)
+            StatsSetText(rows[4], UsageStats._RefreshLine(pri))
         }
 
         lv := ctl["lv"]
@@ -588,22 +708,22 @@ class UsageStats {
         lv.Delete()
         for row in agg.rows {
             if row.hasData {
-                lv.Add("", UsageStats._DayLabel(row.day), FormatDuration(row.act, false), FormatDuration(row.idle, false)
-                    , FormatDuration(row.man, false), FormatDuration(row.blk, false)
+                lv.Add("", UsageStats._DayLabel(row.day), FormatDuration(row.act, false), FormatDuration(row.idle + row.man + row.blk, false)
+                    , FormatDuration(row.idle, false), FormatDuration(row.man, false), FormatDuration(row.blk, false)
                     , Round(UsageStats._DimPct(row), 1) "%", row.trig, row.wake, FormatDuration(row.lng, false))
             } else {
-                lv.Add("", UsageStats._DayLabel(row.day), "-", "-", "-", "-", "-", "-", "-", "-")
+                lv.Add("", UsageStats._DayLabel(row.day), "-", "-", "-", "-", "-", "-", "-", "-", "-")
             }
         }
         if (agg.days > 0) {
             if (agg.days > 1) {
                 n := agg.days
-                lv.Add("", "Average / day", FormatDuration(agg.act // n, false), FormatDuration(agg.idle // n, false)
-                    , FormatDuration(agg.man // n, false), FormatDuration(agg.blk // n, false)
+                lv.Add("", "Average / day", FormatDuration(agg.act // n, false), FormatDuration((agg.idle + agg.man + agg.blk) // n, false)
+                    , FormatDuration(agg.idle // n, false), FormatDuration(agg.man // n, false), FormatDuration(agg.blk // n, false)
                     , Round(UsageStats._DimPct(agg), 1) "%", Round(agg.trig / n, 1), Round(agg.wake / n, 1), FormatDuration(agg.lng, false))
             }
-            lv.Add("", "TOTAL", FormatDuration(agg.act, false), FormatDuration(agg.idle, false)
-                , FormatDuration(agg.man, false), FormatDuration(agg.blk, false)
+            lv.Add("", "TOTAL", FormatDuration(agg.act, false), FormatDuration(agg.idle + agg.man + agg.blk, false)
+                , FormatDuration(agg.idle, false), FormatDuration(agg.man, false), FormatDuration(agg.blk, false)
                 , Round(UsageStats._DimPct(agg), 1) "%", agg.trig, agg.wake, FormatDuration(agg.lng, false))
         }
         lv.Opt("+Redraw")
@@ -614,15 +734,15 @@ class UsageStats {
         global oledActiveMsSinceRefresh
         st := GetOledRefreshStatus()
         if (st.thresholdMs <= 0) {
-            return "Since last refresh: " FormatDuration(oledActiveMsSinceRefresh, false) " active (reminder is off)"
+            return FormatDuration(oledActiveMsSinceRefresh, false) " active since last refresh (reminder is off)"
         }
-        txt := "Since last refresh: " FormatDuration(oledActiveMsSinceRefresh, false) " of " FormatDuration(st.thresholdMs, false) " target (" Round(st.pct) "%)"
+        txt := FormatDuration(oledActiveMsSinceRefresh, false) " of " FormatDuration(st.thresholdMs, false) " target (" Round(st.pct) "%)"
         if (st.remainingMs <= 0) {
-            return txt "   |   refresh is overdue"
+            return txt "     |     refresh is overdue"
         }
         if (pri.days > 0 && pri.act > 0) {
             perDay := pri.act / pri.days
-            txt .= "   |   due in about " Round(st.remainingMs / perDay, 1) " days at this pace"
+            txt .= "     |     due in about " Round(st.remainingMs / perDay, 1) " days at this pace"
         }
         return txt
     }

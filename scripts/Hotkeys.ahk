@@ -609,7 +609,8 @@ BuildHotkeysTab(g, tabs, lay, hotkeysTabIdx, monCount, priIdx, presetsTabIdx, br
     }
     ; GUI -> logic: Automation tab. scripts\App Automation.ahk
     InitGameAutomation(g, tabs, "Automation")
-    ReflowForeignTabControls(g, preAutoHwnds)
+    ReflowForeignTabControls(g, preAutoHwnds, false)    ; only hides the stray admin note; the Automation tab places its own controls:
+    try GaResizeAutomation(SettingsLayout.bw + 58, 0)
 
     return {hkControlsMap: hkControlsMap}
 }

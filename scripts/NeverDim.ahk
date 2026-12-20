@@ -726,7 +726,7 @@ class NeverDim {
         SetControlsEnabled(ui.descs, has)
         ui.btnDel.Enabled := has
         for c in ui.chks {
-            c.Redraw()
+            RedrawNoErase(c)
         }
     }
 
