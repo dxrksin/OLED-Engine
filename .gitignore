@@ -18,3 +18,5 @@ Private Key/
 *.log
 *.bak
 *.tmp
+pics/
+assets/
