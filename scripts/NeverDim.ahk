@@ -187,7 +187,17 @@ class NeverDim {
 
     static DiscordApps := Map("discord.exe", true, "discordptb.exe", true, "discordcanary.exe", true)
 
-    static QueryDiscordDisplayRequests() {
+    static DisplayRequestApps() {
+        static lastTick := -1000, apps := Map()
+        if (A_TickCount - lastTick >= 500) {
+            lastTick := A_TickCount
+            apps := Map()
+            try apps := this.QueryDisplayRequests()
+        }
+        return apps
+    }
+
+    static QueryDisplayRequests() {
         if (VerCompare(A_OSVersion, "10.0.14393") < 0) {
             return Map()
         }
@@ -203,10 +213,10 @@ class NeverDim {
             }
             throw Error("GetPowerRequestList returned " Format("0x{:08X}", status))
         }
-        return this.GetDiscordDisplayRequestApps(requests)
+        return this.GetDisplayRequestApps(requests)
     }
 
-    static GetDiscordDisplayRequestApps(requests) {
+    static GetDisplayRequestApps(requests) {
         wordSize := A_Is64bitOS ? 8 : 4
         wordType := A_Is64bitOS ? "UInt64" : "UInt"
         diagOffset := A_Is64bitOS ? 32 : 28
@@ -230,7 +240,7 @@ class NeverDim {
             pid := NumGet(requests, offset + diagOffset + 3 * wordSize, "UInt")
             exe := ""
             try exe := StrLower(ProcessGetName(pid))
-            if this.DiscordApps.Has(exe) {
+            if (exe != "") {
                 apps[exe] := true
             }
         }
@@ -280,23 +290,11 @@ class NeverDim {
                         active[nm] := RegExReplace(running[nm], "i)\.exe$") " (fullscreen)"
                     }
                 }
-                hasDiscordNeed := false
                 for exe in this.DiscordApps {
-                    if need.Has(exe) {
-                        hasDiscordNeed := true
-                        break
-                    }
-                }
-                if hasDiscordNeed {
-                    try {
-                        for exe in this.QueryDiscordDisplayRequests() {
-                            if need.Has(exe) {
-                                active[exe] := "Discord (live stream)"
-                                ; A minimized or tray-only stream has no visible window to protect a monitor.
-                                if !states.Has(exe) {
-                                    backgroundDiscord := true
-                                }
-                            }
+                    if (need.Has(exe) && this.DisplayRequestApps().Has(exe)) {
+                        active[exe] := "Discord (live stream)"
+                        if !states.Has(exe) {
+                            backgroundDiscord := true
                         }
                     }
                 }

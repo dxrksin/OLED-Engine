@@ -629,7 +629,6 @@ lastWheelTick                      := 0    ; [wheel-wake] A_TickCount of the las
 prevRButtonDown                    := false
 lastMouseX                         := -99999
 lastMouseY                         := -99999
-lastGamepadPackets                 := [0, 0, 0, 0]
 
 cachedDisplayTopo                  := ""
 lastDisplayTopoTick                := 0
@@ -745,6 +744,8 @@ RegisterSessionLockHook()
 OnError(OnScriptRuntimeError)
 OnMessage(0x007E, OnDisplayOrPowerChange)
 OnMessage(0x0218, OnDisplayOrPowerChange)
+displaysOff := false
+try RegisterDisplayPowerHook()
 OnMessage(0x02B1, OnSessionChangeMsg)
 OnMessage(DllCall("RegisterWindowMessage", "Str", "TaskbarCreated", "UInt"), OnTaskbarCreated)
 OnMessage(0x0138, OnCtlColor)           ; WM_CTLCOLORSTATIC
@@ -1766,7 +1767,30 @@ PollHoverTooltipInner() {
 ; once per click (or inside a window rebuild) is slow and can stall, so saves are collected: only the last request in a
 ; burst runs, ~1.5 s after the last change, and never while a rebuild / color dialog is active.
 QueueSettingsSave() {
+    global settingsSavePending
+    settingsSavePending := true
     SetTimer(SaveSettingsDeferred, -1500)
+}
+
+CancelPendingSaves() {
+    global settingsSavePending, presetSavePending
+    SetTimer(SaveSettingsDeferred, 0)
+    SetTimer(SavePresetsToIni, 0)
+    settingsSavePending := false
+    presetSavePending := false
+}
+
+FlushPendingSaves() {
+    global settingsSavePending, presetSavePending, SkipCareSave
+    if (IsSet(SkipCareSave) && SkipCareSave) {
+        return
+    }
+    if (IsSet(presetSavePending) && presetSavePending) {
+        SavePresetsToIni()
+    }
+    if (IsSet(settingsSavePending) && settingsSavePending) {
+        SaveSettingsToScript()
+    }
 }
 
 SaveSettingsDeferred() {

@@ -233,7 +233,7 @@ GetExtraMonSetting(monIdx, key) {
             case "HdrComp": return Mon5_HDR_Comp_Sec
             case "HdrPause": return Mon5_HDR_Paused_Sec
         }
-    } else if (monIdx >= 6) {
+    } else if (monIdx = 1 || monIdx >= 6) {
         if !ExtraDynamicMonCfg.Has(monIdx) {
             ExtraDynamicMonCfg[monIdx] := Map(
                 "Auto", true, "HdrSdrMode", false, "CompAutoSdr", false,
@@ -340,8 +340,14 @@ SetExtraMonSetting(monIdx, key, val) {
         }
         return
     }
-    if (monIdx >= 6) {
+    if (monIdx = 1 || monIdx >= 6) {
         GetExtraMonSetting(monIdx, key)
+        switch key {
+            case "Auto", "HdrSdrMode", "CompAutoSdr": val := !!val
+            case "DimPercent", "HdrDimPercent": val := Max(0, Min(100, Integer(val)))
+            case "FadeMs": val := Max(0, Min(2000, Integer(val)))
+            default: val := Max(0, Integer(val))
+        }
         ExtraDynamicMonCfg[monIdx][key] := val
         return
     }
@@ -409,11 +415,13 @@ LoadSettingsFromIni() {
 
     keys := ["Auto", "HdrSdrMode", "CompAutoSdr", "DimPercent", "HdrDimPercent", "FadeMs",
              "SdrDesk", "SdrNorm", "SdrComp", "SdrPause", "HdrDesk", "HdrNorm", "HdrComp", "HdrPause"]
-    Loop (MAX_MONITORS - 1) {
-        mIdx := A_Index + 1
-        sec := "Monitor" mIdx
+    ; The primary settings use [Monitor1] even when Windows has another primary.
+    ; Load the secondary slot for index 1 last, inheriting its old Monitor2 values once.
+    Loop MAX_MONITORS {
+        mIdx := Mod(A_Index, MAX_MONITORS) + 1
+        sec := mIdx = 1 ? "ExtraMonitor1" : "Monitor" mIdx
         for k in keys {
-            cur := GetExtraMonSetting(mIdx, k)
+            cur := GetExtraMonSetting(mIdx = 1 ? 2 : mIdx, k)
             val := (k = "Auto" || k = "HdrSdrMode" || k = "CompAutoSdr")
                 ? ReadIniBool(sec, k, cur)
                 : ReadIniInt(sec, k, cur)
@@ -463,9 +471,9 @@ SaveSettingsToIni() {
 
     keys := ["Auto", "HdrSdrMode", "CompAutoSdr", "DimPercent", "HdrDimPercent", "FadeMs",
              "SdrDesk", "SdrNorm", "SdrComp", "SdrPause", "HdrDesk", "HdrNorm", "HdrComp", "HdrPause"]
-    Loop (MAX_MONITORS - 1) {
-        mIdx := A_Index + 1
-        sec := "Monitor" mIdx
+    Loop MAX_MONITORS {
+        mIdx := A_Index
+        sec := mIdx = 1 ? "ExtraMonitor1" : "Monitor" mIdx
         for k in keys {
             v := GetExtraMonSetting(mIdx, k)
             if (k = "Auto" || k = "HdrSdrMode" || k = "CompAutoSdr") {
@@ -646,6 +654,7 @@ SaveAppSettingsToIni() {
 }
 
 SaveSettingsToScript() {
+    global settingsSavePending
       global UI_Dark_Mode, UI_Custom_Color, Debug_Log_Enabled, Debug_Log_Path, UI_Accent_Mode, UI_Accent_Color, UI_Backdrop
     global Primary_Auto_Enabled, OLED_HDR_SDR_Mode_Enabled, Comp_Game_Auto_SDR_Enabled, Active_HDR_Mode, Primary_Dim_Percent, Primary_HDR_Dim_Percent, Primary_Fade_Ms
     global OLED_Refresh_Reminder_Enabled, OLED_Refresh_Reminder_Days, OLED_Refresh_Reminder_Hours, OLED_Refresh_Reminder_Minutes
@@ -664,7 +673,9 @@ SaveSettingsToScript() {
     global Mon5_Auto_Enabled, Mon5_HDR_SDR_Mode_Enabled, Mon5_Comp_Game_Auto_SDR, Mon5_Dim_Percent, Mon5_HDR_Dim_Percent, Mon5_Fade_Ms
     global Mon5_SDR_Desktop_Sec, Mon5_SDR_Normal_Sec, Mon5_SDR_Comp_Sec, Mon5_SDR_Paused_Sec, Mon5_HDR_Desktop_Sec, Mon5_HDR_Normal_Sec, Mon5_HDR_Comp_Sec, Mon5_HDR_Paused_Sec
 
+    SetTimer(SaveSettingsDeferred, 0)
     SaveSettingsToIni()
+    settingsSavePending := false
     DebugLogEvent("Save 1/5: ini written", "DEBUG")
     if (A_IsCompiled)
         return

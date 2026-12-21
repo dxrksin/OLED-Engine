@@ -24,17 +24,14 @@ ResetDimOnlyIdleTimers(now := 0) {
     }
 }
 
-; Like IsGamepadActive, but a change in the controller's packet number only counts when a button, a trigger or a stick is
-; really in use. The packet number alone also changes with stick noise and wireless polling, which kept Monitor 1 awake
-; for a controller lying untouched on the desk.
-IsGamepadDeliberate(&lastPackets) {
+; A held button can leave the packet number unchanged. Ignore analog noise by magnitude.
+IsGamepadDeliberate() {
     static xinputDll := LoadXInputLibrary()
     static nextProbe := [0, 0, 0, 0]
     if !xinputDll {
         return false
     }
     stateBuf := Buffer(16, 0)
-    active := false
     now := A_TickCount
     Loop 4 {
         i := A_Index
@@ -43,25 +40,21 @@ IsGamepadDeliberate(&lastPackets) {
         }
         res := DllCall(xinputDll "\XInputGetState", "UInt", i - 1, "Ptr", stateBuf.Ptr, "UInt")
         if (res = 0) {
-            pkt := NumGet(stateBuf, 0, "UInt")
-            if (pkt != lastPackets[i]) {
-                lastPackets[i] := pkt
-                btn := NumGet(stateBuf, 4, "UShort")
-                lt := NumGet(stateBuf, 6, "UChar")
-                rt := NumGet(stateBuf, 7, "UChar")
-                lx := NumGet(stateBuf, 8, "Short")
-                ly := NumGet(stateBuf, 10, "Short")
-                rx := NumGet(stateBuf, 12, "Short")
-                ry := NumGet(stateBuf, 14, "Short")
-                if (btn != 0 || lt > 40 || rt > 40 || Abs(lx) > 12000 || Abs(ly) > 12000 || Abs(rx) > 12000 || Abs(ry) > 12000) {
-                    active := true
-                }
+            btn := NumGet(stateBuf, 4, "UShort")
+            lt := NumGet(stateBuf, 6, "UChar")
+            rt := NumGet(stateBuf, 7, "UChar")
+            lx := NumGet(stateBuf, 8, "Short")
+            ly := NumGet(stateBuf, 10, "Short")
+            rx := NumGet(stateBuf, 12, "Short")
+            ry := NumGet(stateBuf, 14, "Short")
+            if (btn != 0 || lt > 40 || rt > 40 || Abs(lx) > 12000 || Abs(ly) > 12000 || Abs(rx) > 12000 || Abs(ry) > 12000) {
+                return true
             }
         } else {
             nextProbe[i] := now + 3000   ; empty slot: ask again in 3 s
         }
     }
-    return active
+    return false
 }
 
 CheckIdleActivity(resetBaseline := false) {
@@ -118,7 +111,6 @@ CheckIdleActivityCore(resetBaseline) {
     }
     global lastPrimaryActiveTick, lastDesktopIconActiveTick, lastExtraActiveTick
     global wasOnExtraMonitor
-    global lastGamepadPackets
     global Primary_Auto_Enabled, Comp_Game_Auto_SDR_Enabled, Extra_Auto_Enabled, Extra_Comp_Game_Auto_SDR, Desktop_Hide_Enabled, Desktop_Idle_Sec
     global switchedToSdrForCompGame, lastDebugStateSig
     static wasCompGameRunning := false
@@ -223,10 +215,9 @@ curTimeIdle := A_TimeIdlePhysical
     inputHappened := (!kbQuiet && (curTimeIdle < prevTimeIdle)) || mouseClicked
     prevTimeIdle := curTimeIdle
 
-
-if (!inputHappened && IsAnyControllerActive(&lastGamepadPackets)) {
-    inputHappened := true
-}
+    if (!inputHappened && IsAnyControllerActive()) {
+        inputHappened := true
+    }
     mouseMoved := hasCursorPos && (curX != lastMouseX || curY != lastMouseY)
     onExtraNow := hasCursorPos ? IsPointOnExtraMonitor(curX, curY) : false
     activeExtraMon := hasCursorPos ? GetExtraMonitorAtPoint(curX, curY) : 0

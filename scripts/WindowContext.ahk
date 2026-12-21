@@ -138,11 +138,6 @@ CtxPriority(ctx) {
     }
 }
 
-IsBrowserMediaOwner(snap, isFs) {
-    return GetBrowserOwnerInfo(snap.exe).owners.Has(snap.hwnd)
-}
-
-
 GetBrowserOwnerInfo(exe) {
     static cache := Map(), lastOwner := Map()
     exeLow := StrLower(exe)
@@ -188,7 +183,7 @@ GetBrowserOwnerInfo(exe) {
         }
     }
     hidden := false
-    if (QueryGsmtcPlaybackState(exe) != 0) {
+    if (QueryGsmtcPlaybackState(exe) != 0 || NeverDim.DisplayRequestApps().Has(exeLow)) {
         if minimizedVideoTab {
             hidden := true
         } else if (!hasExplicit && lastOwner.Has(exeLow)) {
@@ -217,24 +212,27 @@ GetBrowserOwnerInfo(exe) {
 ClassifyBrowserContext(snap, monIdx, isFs, isMax) {
     static lastMediaSeen := Map(), lastMediaTitle := Map()
     key  := snap.hwnd
+    if !GetBrowserOwnerInfo(snap.exe).owners.Has(key) {
+        return ""
+    }
     now  := A_TickCount
     pb   := QueryGsmtcPlaybackState(snap.exe)
     full := (isFs || isMax)
 
-    hasAudio := false
-    try hasAudio := HasActiveAudioSession(snap.pid, snap.exe, 200)
+    ; A browser can request the display while playing muted video on any site.
+    ; Only fall back to audio for a video-like window without a media session.
     isVideoTab := IsKnownVideoTabTitle(snap.title)
-
-    playing := false
-    if (isFs && (pb = 4 || hasAudio)) {
-        playing := true
-    } else if (isVideoTab && hasAudio && (pb = 4 || pb = 0)) {
-        playing := true
+    playing := pb = 4
+    if (pb = 0) {
+        playing := NeverDim.DisplayRequestApps().Has(StrLower(snap.exe))
+        if (!playing && (isFs || isVideoTab)) {
+            try playing := HasActiveAudioSession(snap.pid, snap.exe, 200)
+        }
     }
 
     if playing {
         lastMediaSeen[key] := now, lastMediaTitle[key] := snap.title
-        if (full && IsWindowCoveredOnMonitor(snap.hwnd, monIdx)) {
+        if IsWindowCoveredOnMonitor(snap.hwnd, monIdx) {
             return "desktop"
         }
         return "movie_playing"
@@ -306,9 +304,6 @@ ClassifyWindowContext(snap, monIdx) {
     isMax := IsWindowMaximizedOnMonitor(snap.hwnd, monIdx)
 
     if isBrowser {
-        if !IsBrowserMediaOwner(snap, isFs) {
-            return "desktop"
-        }
         r := ClassifyBrowserContext(snap, monIdx, isFs, isMax)
         if (r != "") {
             return r
@@ -1149,15 +1144,6 @@ GetMoviePlayingMonitors() {
     global Media_Player_Processes, Browser_Processes
     activeMons := Map()
     monCount := GetDetectedMonitorCount()
-    gsmtcCache := Map()
-    browserWindows := Map()
-
-    checkGsmtc := (exe) => (
-        gsmtcCache.Has(exe)
-            ? gsmtcCache[exe]
-            : (gsmtcCache[exe] := QueryGsmtcPlaybackState(exe))
-    )
-
     for hwnd in WinGetList() {
         try {
             if !DllCall("IsWindowVisible", "Ptr", hwnd, "Int") {
@@ -1188,7 +1174,7 @@ GetMoviePlayingMonitors() {
             if isMedia {
                 if (exeLow = "applicationframehost.exe") {
                     pid := WinGetPID("ahk_id " hwnd)
-                    if (checkGsmtc(exe) = 4 || HasActiveAudioSession(pid, exe)) {
+                    if (QueryGsmtcPlaybackState(exe) = 4 || HasActiveAudioSession(pid, exe)) {
                         monIdx := GetWindowMonitorIndex(hwnd)
                         if (monIdx > 0) {
                             activeMons[monIdx] := true
@@ -1233,80 +1219,11 @@ GetMoviePlayingMonitors() {
             }
 
             if isBrowser {
-                if !browserWindows.Has(exeLow) {
-                    browserWindows[exeLow] := []
-                }
-                fsMon := 0
-                Loop monCount {
-                    if IsWindowFullscreenOnMonitor(hwnd, A_Index) {
-                        fsMon := A_Index
-                        break
-                    }
-                }
-                browserWindows[exeLow].Push({
-                    hwnd: hwnd,
-                    exe: exe,
-                    title: WinGetTitle("ahk_id " hwnd),
-                    fsMon: fsMon,
-                    monIdx: (fsMon > 0) ? fsMon : GetWindowMonitorIndex(hwnd)
-                })
-            }
-        }
-    }
-
-    for exeLow, winList in browserWindows {
-        if (winList.Length = 0) {
-            continue
-        }
-        repExe := winList[1].exe
-        pb := checkGsmtc(repExe)
-
-        isMediaExe := false
-        for mProc in Media_Player_Processes {
-            if (StrLower(repExe) = StrLower(mProc)) {
-                isMediaExe := true
-                break
-            }
-        }
-
-        if isMediaExe {
-            for w in winList {
-                if (w.monIdx > 0 && WinGetMinMax("ahk_id " w.hwnd) = 0 && !IsWindowFullscreenOnMonitor(w.hwnd, w.monIdx)) {
-                    wPid := 0
-                    try wPid := WinGetPID("ahk_id " w.hwnd)
-                    if (pb = 4 || (wPid > 0 && HasActiveAudioSession(wPid, w.exe))) {
-                        activeMons[w.monIdx] := true
-                    }
-                }
-            }
-            continue
-        }
-
-        playing := false
-        for w in winList {
-            if (w.monIdx > 0 && WinExist("ahk_id " w.hwnd)) {
-                try {
-                    wPid := WinGetPID("ahk_id " w.hwnd)
-                    hasAud := (wPid > 0 && HasActiveAudioSession(wPid, w.exe, 200))
-                    if (w.fsMon > 0 && (pb = 4 || hasAud)) {
-                        playing := true
-                        break
-                    }
-                    if (IsKnownVideoTabTitle(w.title) && hasAud && (pb = 4 || pb = 0)) {
-                        playing := true
-                        break
-                    }
-                }
-            }
-        }
-        if playing {
-            for w in winList {
-                if (w.monIdx > 0 && (w.fsMon > 0 || IsKnownVideoTabTitle(w.title)) && WinExist("ahk_id " w.hwnd)) {
-                    try {
-                        isMaxOrFs := (WinGetMinMax("ahk_id " w.hwnd) = 1 || IsWindowFullscreenOnMonitor(w.hwnd, w.monIdx))
-                        if (!isMaxOrFs || !IsWindowCoveredOnMonitor(w.hwnd, w.monIdx)) {
-                            activeMons[w.monIdx] := true
-                        }
+                monIdx := GetWindowMonitorIndex(hwnd)
+                if (monIdx > 0) {
+                    snap := {hwnd: hwnd, pid: WinGetPID(hwnd), exe: exe, title: WinGetTitle(hwnd)}
+                    if (ClassifyBrowserContext(snap, monIdx, IsWindowFullscreenOnMonitor(hwnd, monIdx), IsWindowMaximizedOnMonitor(hwnd, monIdx)) = "movie_playing") {
+                        activeMons[monIdx] := true
                     }
                 }
             }

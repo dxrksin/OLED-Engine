@@ -438,6 +438,8 @@ PresetsToIniText(list, withExtras := true) {
 LoadPresetsFromIni() {
     global Presets, PresetsIniPath, Taskbar_AutoHide_Enabled, LongIdle_Off_Enabled, LongIdle_Off_Min, LongIdle_Off_Monitors, Run_As_Admin
     global Browser_Dim_Enabled, Browser_Dim_Percent, Browser_Dim_Delay_Sec, Browser_Dim_VideoOnly, Browser_Dim_FallbackH, Browser_Dim_Fade_Ms
+    global preservePresetBackup
+    preservePresetBackup := true
     Presets := []
     ; Main file first; if it is unreadable or damaged, fall back to the backup of the previous save
     for srcPath in [PresetsIniPath, PresetsIniPath ".bak"] {
@@ -499,7 +501,8 @@ LoadPresetsFromIni() {
             p.name := PresetUniqueName(p.name)
             Presets.Push(p)
         }
-        if (srcPath != PresetsIniPath) {
+        preservePresetBackup := srcPath != PresetsIniPath
+        if preservePresetBackup {
             DebugLogEvent("Presets file was unreadable - restored from the backup copy")
         }
         return
@@ -515,8 +518,15 @@ PresetNotifySaveFailure() {
     try TrayTip("Your presets could not be saved. Check that the config folder is writable and the disk is not full.", "OLED Engine - Presets", 2)
 }
 
+QueuePresetSave() {
+    global presetSavePending
+    presetSavePending := true
+    SetTimer(SavePresetsToIni, -500)
+}
+
 SavePresetsToIni() {
-    global Presets, PresetsIniPath
+    global Presets, PresetsIniPath, preservePresetBackup, presetSavePending
+    SetTimer(SavePresetsToIni, 0)
     if (PresetsIniPath = "") {
         return false
     }
@@ -532,10 +542,13 @@ SavePresetsToIni() {
         if (FileGetSize(tmp) < 1) {
             throw Error("The temporary presets file came out empty")
         }
-        if FileExist(PresetsIniPath) {
+        ; After fallback the .bak is the only known good copy.
+        if (IsSet(preservePresetBackup) && !preservePresetBackup && FileExist(PresetsIniPath)) {
             try FileCopy(PresetsIniPath, PresetsIniPath ".bak", 1)
         }
         FileMove(tmp, PresetsIniPath, 1)
+        preservePresetBackup := false
+        presetSavePending := false
         return true
     } catch as err {
         DebugLogEvent("Saving presets failed: " err.Message)
@@ -880,7 +893,7 @@ BuildPresetsTab(g, dark, tabIdx := 0) {
 
     SaveSoon() {
         InvalidatePresetCache()
-        SetTimer(SavePresetsToIni, -500)
+        QueuePresetSave()
     }
 
     ReadEditors(*) {
@@ -939,7 +952,7 @@ BuildPresetsTab(g, dark, tabIdx := 0) {
             state["busy"] := true
             edtName.Value := nm
             state["busy"] := false
-            SetTimer(SavePresetsToIni, -500)
+            QueuePresetSave()
         }
         RebuildDdl(state["sel"])
         RefreshSummary()

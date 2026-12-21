@@ -7,7 +7,7 @@
 ;     3) Generic HID Joysticks / Gamepads (Usage Page 0x01, Usage 0x04 / 0x05)
 ;
 ;   Switch off HID detection with:  [General] ControllerHidDetect=0  in settings.ini
-;   Public function:  IsAnyControllerActive(&lastPackets)
+;   Public function:  IsAnyControllerActive()
 ; ==============================================================================
 
 global Controller_Hid_Detect := true
@@ -197,9 +197,9 @@ IsHidControllerActive() {
 }
 
 ; Call this from IdleEngine.ahk instead of separate XInput + Steam checks.
-; Expects IsGamepadDeliberate(&lastPackets) from IdleEngine.ahk.
-IsAnyControllerActive(&lastPackets) {
-    if IsGamepadDeliberate(&lastPackets)
+; Expects IsGamepadDeliberate() from IdleEngine.ahk.
+IsAnyControllerActive() {
+    if IsGamepadDeliberate()
         return true
     return IsHidControllerActive()
 }
