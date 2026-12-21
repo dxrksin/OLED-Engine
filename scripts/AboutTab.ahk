@@ -273,6 +273,7 @@ BuildAboutTab(g, tabs, lay, aboutTabIdx, tabH) {
         ["Hotkeys",          "None by default. Record one per monitor in the Hotkeys tab."],
         ["Cursor missing?",  "Press Ctrl+Alt+C to bring it back instantly."],
         ["Diagnostics",      "Press Ctrl+Alt+H anytime to open the live state and self-test report."],
+        ["Command line",     "Control OLED Engine from a Stream Deck button or Task Scheduler."],
         ["Tray icon",        "The top-right dot shows the dim state and the bottom-right dot shows pixel refresh. Hover the icon for a live countdown."]
     ]
     legendGroups := [
@@ -307,12 +308,21 @@ BuildAboutTab(g, tabs, lay, aboutTabIdx, tabH) {
 
     helpY := aboutY + 24
     for i, row in helpLines {
-        helpBody := g.AddText("x" (lay.ix + helpTitleW) " y" helpY " w" (lay.iw - helpTitleW) " +0x100", row[2])
+        isCliRow := (row[1] = "Command line")    ; [cli-guide] this row also holds the button that opens the command line guide (CliIpc.ahk)
+        helpBody := g.AddText("x" (lay.ix + helpTitleW) " y" helpY " w" (lay.iw - helpTitleW - (isCliRow ? 140 : 0)) " +0x100", row[2])
         StyleControlTheme(helpBody, UI_Dark_Mode)
         helpBody.GetPos(, , , &helpLineH)
         helpTitleCtls[i].Move(lay.ix, helpY, helpTitleW)
         aboutLater.Push(helpTitleCtls[i])
         aboutLater.Push(helpBody)
+        if isCliRow {
+            btnCliGuide := g.AddButton("x" (lay.ix + lay.iw - 130) " y" (helpY - 4) " w130 h26", "Read the Guide")
+            StyleControlTheme(btnCliGuide, UI_Dark_Mode)
+            aboutLater.Push(btnCliGuide)
+            RegisterTip(btnCliGuide, "Opens a short guide in plain words: how to control OLED Engine from a Stream Deck button, Task Scheduler or a shortcut (for example OLED_Engine.exe --blackout on).")
+            btnCliGuide.OnEvent("Click", (*) => OpenCliGuideWindow())
+            helpLineH := Max(helpLineH, 22)
+        }
         helpY += helpLineH + 4
     }
 

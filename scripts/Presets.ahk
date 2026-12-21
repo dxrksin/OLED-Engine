@@ -21,7 +21,7 @@
 ; Every number is "0 = keep the normal setting".
 ; ------------------------------------------------------------------------------
 NewPresetObj(name) {
-    return { name: name, enabled: true, paths: [], neverDim: false, fgOnly: false, tbHide: false, m1Sec: 0, m1Dim: 0, m2Sec: 0, m2Dim: 0, deskSec: 0 }
+    return { name: name, enabled: true, paths: [], neverDim: false, fgOnly: false, tbHide: false, timeOn: false, timeFrom: 1320, timeTo: 420, m1Sec: 0, m1Dim: 0, m2Sec: 0, m2Dim: 0, deskSec: 0 }
 }
 
 PresetMax() {
@@ -30,6 +30,87 @@ PresetMax() {
 
 PresetInt(v, maxV := 3600) {
     return IsInteger(v) ? Max(0, Min(maxV, Integer(v))) : 0
+}
+
+; ---- time-of-day window (schedule) helpers: times are minutes after midnight, 0-1439 ----
+; Accepts 24-hour and 12-hour typing: "22:00", "2200", "7:30", "10:00 PM", "10pm", "10.30 p.m." -> minutes; -1 if not a time
+PresetParseHHmm(s) {
+    s := StrLower(Trim(s))
+    ap := ""
+    if RegExMatch(s, "\s*([ap])\.?\s*m?\.?$", &q) {
+        ap := q[1]
+        s := Trim(SubStr(s, 1, q.Pos - 1))
+    }
+    h := -1, mi := 0
+    if RegExMatch(s, "^(\d{1,2})[:.](\d{2})$", &m) {
+        h := Integer(m[1]), mi := Integer(m[2])
+    } else if RegExMatch(s, "^(\d{2})(\d{2})$", &m) {
+        h := Integer(m[1]), mi := Integer(m[2])
+    } else if (ap != "" && RegExMatch(s, "^(\d{1,2})$", &m)) {
+        h := Integer(m[1])
+    }
+    if (h < 0 || mi > 59) {
+        return -1
+    }
+    if (ap != "") {
+        if (h < 1 || h > 12) {
+            return -1
+        }
+        h := Mod(h, 12) + (ap = "p" ? 12 : 0)
+    } else if (h > 23) {
+        return -1
+    }
+    return h * 60 + mi
+}
+
+; Which clock style the time boxes use on screen (saved in the presets file as an extra). The file itself always stores 24-hour.
+PresetUse12h(set := "") {
+    static v := ""
+    if (set != "") {
+        v := set ? 1 : 0
+    }
+    if (v = "") {    ; nothing saved yet: follow the Windows clock setting (LOCALE_ITIME: 0 = 12-hour, 1 = 24-hour)
+        v := 0
+        try {
+            buf := Buffer(16, 0)
+            if DllCall("GetLocaleInfoEx", "Ptr", 0, "UInt", 0x23, "Ptr", buf, "Int", 8) {
+                v := (StrGet(buf, "UTF-16") = "0") ? 1 : 0
+            }
+        }
+    }
+    return !!v
+}
+
+PresetFmtHHmm(mins) {
+    mins := Max(0, Min(1439, IsInteger(mins) ? Integer(mins) : 0))
+    return Format("{:02d}:{:02d}", mins // 60, Mod(mins, 60))
+}
+
+; Time as shown to the user, in the chosen clock style: "22:00" or "10:00 PM"
+PresetShowTime(mins) {
+    mins := Max(0, Min(1439, IsInteger(mins) ? Integer(mins) : 0))
+    if !PresetUse12h() {
+        return PresetFmtHHmm(mins)
+    }
+    h := mins // 60
+    h12 := Mod(h, 12)
+    return Format("{}:{:02d} {}", (h12 = 0 ? 12 : h12), Mod(mins, 60), (h >= 12 ? "PM" : "AM"))
+}
+
+; True while the clock is inside the preset's window. Windows may cross midnight (22:00 -> 07:00).
+; From = To means "all day". A preset with the schedule switched off is not limited by time at all.
+PresetInTimeWindow(p) {
+    if !p.timeOn {
+        return true
+    }
+    nowM := Integer(A_Hour) * 60 + Integer(A_Min)
+    if (p.timeFrom = p.timeTo) {
+        return true
+    }
+    if (p.timeFrom < p.timeTo) {
+        return (nowM >= p.timeFrom && nowM < p.timeTo)
+    }
+    return (nowM >= p.timeFrom || nowM < p.timeTo)
 }
 
 InvalidatePresetCache() {
@@ -44,6 +125,9 @@ ClonePresetObj(src) {
     c.neverDim := !!src.neverDim
     c.fgOnly := !!src.fgOnly
     c.tbHide := !!src.tbHide
+    c.timeOn := !!src.timeOn
+    c.timeFrom := src.timeFrom
+    c.timeTo := src.timeTo
     c.m1Sec := src.m1Sec
     c.m1Dim := src.m1Dim
     c.m2Sec := src.m2Sec
@@ -140,6 +224,9 @@ PresetSanitize(p, idx := 1) {
     p.neverDim := !!p.neverDim
     p.fgOnly := !!p.fgOnly
     p.tbHide := !!p.tbHide
+    p.timeOn := !!p.timeOn
+    p.timeFrom := PresetInt(p.timeFrom, 1439)
+    p.timeTo := PresetInt(p.timeTo, 1439)
     p.m1Sec := PresetInt(p.m1Sec)
     p.m1Dim := PresetInt(p.m1Dim, 100)
     p.m2Sec := PresetInt(p.m2Sec)
@@ -174,43 +261,55 @@ PresetIsPinned(p) {
 
 ; Ready-made starting points offered by the New button
 PresetTemplates() {
+    ; Ready-made presets shown in the New menu. label = what the menu shows ("Name  -  what it does");
+    ; sep = draw a divider line above this entry in the menu.
     list := []
 
     t := NewPresetObj("Creative apps")
-    t.label := "Creative apps (never dim)"
-    t.paths := ["Resolve.exe", "Adobe Premiere Pro.exe", "AfterFX.exe", "Photoshop.exe", "Illustrator.exe", "blender.exe"]
+    t.label := "Creative apps  -  never dim"
+    t.paths := ["Resolve.exe", "Adobe Premiere Pro.exe", "AfterFX.exe", "Photoshop.exe", "Illustrator.exe", "Lightroom.exe", "blender.exe", "krita.exe"]
     t.neverDim := true
     list.Push(t)
 
-    t := NewPresetObj("Meetings and calls")
-    t.label := "Meetings and calls (never dim)"
-    t.paths := ["Zoom.exe", "ms-teams.exe", "Teams.exe", "slack.exe"]
+    t := NewPresetObj("Video calls")
+    t.label := "Video calls  -  never dim"
+    t.paths := ["Zoom.exe", "ms-teams.exe", "Teams.exe", "slack.exe", "Webex.exe"]
     t.neverDim := true
     list.Push(t)
 
     t := NewPresetObj("Streaming and recording")
-    t.label := "Streaming and recording (never dim)"
-    t.paths := ["obs64.exe", "obs32.exe"]
+    t.label := "Streaming and recording  -  never dim"
+    t.paths := ["obs64.exe", "obs32.exe", "Streamlabs Desktop.exe"]
     t.neverDim := true
     list.Push(t)
 
     t := NewPresetObj("Presentations")
-    t.label := "Presentations (never dim while focused)"
+    t.label := "Presentations  -  never dim while in focus"
     t.paths := ["POWERPNT.EXE"]
     t.fgOnly := true
     t.neverDim := true
     list.Push(t)
 
     t := NewPresetObj("Reading and documents")
-    t.label := "Reading and documents (slower dimming)"
-    t.paths := ["AcroRd32.exe", "Acrobat.exe", "SumatraPDF.exe", "WINWORD.EXE"]
+    t.label := "Reading and documents  -  dim slower"
+    t.paths := ["AcroRd32.exe", "Acrobat.exe", "SumatraPDF.exe", "WINWORD.EXE", "ONENOTE.EXE", "Kindle.exe"]
     t.fgOnly := true
     t.m1Sec := 120
     t.m2Sec := 60
     list.Push(t)
 
+    t := NewPresetObj("Night mode")
+    t.label := "Night mode  -  dim sooner, 10 PM to 7 AM"
+    t.sep := true
+    t.timeOn := true
+    t.timeFrom := 1320
+    t.timeTo := 420
+    t.m1Sec := 10
+    t.m2Sec := 5
+    list.Push(t)
+
     t := NewPresetObj("Keep screens on")
-    t.label := "Manual: keep screens on (use Activate Now)"
+    t.label := "Keep screens on  -  manual (use Activate Now)"
     t.neverDim := true
     list.Push(t)
 
@@ -240,6 +339,14 @@ GetPresetForegroundExe() {
 }
 
 PresetAppRunning(p) {
+    ; Schedule: outside its time window the preset never matches. With a schedule and no apps it is a pure
+    ; time-of-day preset (e.g. a night profile) and matches for as long as the window is open.
+    if !PresetInTimeWindow(p) {
+        return false
+    }
+    if (p.paths.Length = 0) {
+        return !!p.timeOn
+    }
     fgExe := ""
     if p.fgOnly {
         fgExe := GetPresetForegroundExe()
@@ -384,6 +491,9 @@ ParsePresetsText(text, extras := "") {
                 case "NeverDim": cur.neverDim := (v = "1")
                 case "FgOnly": cur.fgOnly := (v = "1")
                 case "TbHide": cur.tbHide := (v = "1")
+                case "TimeOn": cur.timeOn := (v = "1")
+                case "TimeFrom": cur.timeFrom := Max(0, PresetParseHHmm(v))
+                case "TimeTo": cur.timeTo := Max(0, PresetParseHHmm(v))
                 case "M1Sec": cur.m1Sec := PresetInt(v)
                 case "M1Dim": cur.m1Dim := PresetInt(v, 100)
                 case "M2Sec": cur.m2Sec := PresetInt(v)
@@ -403,6 +513,9 @@ PresetToIniText(p) {
     t .= "NeverDim=" (p.neverDim ? 1 : 0) "`n"
     t .= "FgOnly=" (p.fgOnly ? 1 : 0) "`n"
     t .= "TbHide=" (p.tbHide ? 1 : 0) "`n"
+    t .= "TimeOn=" (p.timeOn ? 1 : 0) "`n"
+    t .= "TimeFrom=" PresetFmtHHmm(p.timeFrom) "`n"
+    t .= "TimeTo=" PresetFmtHHmm(p.timeTo) "`n"
     t .= "M1Sec=" p.m1Sec "`n"
     t .= "M1Dim=" p.m1Dim "`n"
     t .= "M2Sec=" p.m2Sec "`n"
@@ -422,6 +535,7 @@ PresetsToIniText(list, withExtras := true) {
         out .= "LongIdleMin=" LongIdle_Off_Min "`n"
         out .= "LongIdleMonitors=" LongIdle_Off_Monitors "`n"
         out .= "RunAsAdmin=" (Run_As_Admin ? 1 : 0) "`n"
+        out .= "TimeFormat12h=" (PresetUse12h() ? 1 : 0) "`n"
         out .= "BrowserDim=" (Browser_Dim_Enabled ? 1 : 0) "`n"
         out .= "BrowserDimPct=" Browser_Dim_Percent "`n"
         out .= "BrowserDimDelay=" Browser_Dim_Delay_Sec "`n"
@@ -475,7 +589,10 @@ LoadPresetsFromIni() {
         if extras.Has("RunAsAdmin") {
             Run_As_Admin := (extras["RunAsAdmin"] = "1")
         }
-                if extras.Has("BrowserDim") {
+                if extras.Has("TimeFormat12h") {
+            PresetUse12h(extras["TimeFormat12h"] = "1")
+        }
+        if extras.Has("BrowserDim") {
             Browser_Dim_Enabled := (extras["BrowserDim"] = "1")
         }
         if extras.Has("BrowserDimPct") {
@@ -562,46 +679,49 @@ SavePresetsToIni() {
 ; ------------------------------------------------------------------------------
 PresetSummaryText(p) {
     if !p.enabled {
-        return "This preset is switched off, so it never activates."
+        return "This preset is switched off, so it never turns on."
     }
-    parts := []
+    dot := "  " Chr(0xB7) "  "
     n := p.paths.Length
+    win := p.timeOn ? (PresetShowTime(p.timeFrom) " " Chr(0x2013) " " PresetShowTime(p.timeTo)) : ""
+
+    ; line 1: when it turns on
     if (n = 0) {
-        parts.Push("No apps added yet: it only turns on with Activate Now.")
-    } else if p.fgOnly {
-        parts.Push("Active while " (n = 1 ? "this app is" : "one of these " n " apps is") " the focused window.")
+        when := p.timeOn ? ("Turns on every day, " win) : "Turns on only with Activate Now"
     } else {
-        parts.Push("Active while " (n = 1 ? "this app is" : "any of these " n " apps is") " running.")
+        what := (n = 1) ? PresetExeName(p.paths[1]) : ("any of " n " apps")
+        when := "Turns on while " what (n = 1 ? " is " : " is ") (p.fgOnly ? "in focus" : "running")
+        if p.timeOn {
+            when .= dot win
+        }
     }
+
+    ; line 2: what it does
     if p.neverDim {
-        parts.Push("Nothing dims, blacks out or hides.")
+        does := "Nothing dims, blacks out or hides"
     } else {
         ov := []
-        if (p.m1Sec > 0) {
-            ov.Push("Monitor 1 dims after " p.m1Sec " s")
+        if (p.m1Dim > 0 || p.m1Sec > 0) {
+            ov.Push("Monitor 1 dims" (p.m1Dim > 0 ? " to " p.m1Dim "%" : "") (p.m1Sec > 0 ? " after " p.m1Sec " s" : ""))
         }
-        if (p.m1Dim > 0) {
-            ov.Push("Monitor 1 dim " p.m1Dim "%")
-        }
-        if (p.m2Sec > 0) {
-            ov.Push("Monitors 2+ dim after " p.m2Sec " s")
-        }
-        if (p.m2Dim > 0) {
-            ov.Push("Monitors 2+ dim " p.m2Dim "%")
+        if (p.m2Dim > 0 || p.m2Sec > 0) {
+            ov.Push("Monitors 2+ dim" (p.m2Dim > 0 ? " to " p.m2Dim "%" : "") (p.m2Sec > 0 ? " after " p.m2Sec " s" : ""))
         }
         if (p.deskSec > 0) {
-            ov.Push("icons hide after " p.deskSec " s")
+            ov.Push("Icons hide after " p.deskSec " s")
         }
         if p.tbHide {
-            ov.Push("taskbar hidden")
+            ov.Push("Taskbar hidden")
         }
-        parts.Push(ov.Length ? ("Changes: " JoinArray(ov, ", ") ".") : "No overrides set, so the normal settings still apply.")
+        does := ov.Length ? JoinArray(ov, dot) : "Uses your normal settings"
     }
+    out := when "`n" does
+
     cf := PresetConflictName(p)
     if (cf != "") {
-        parts.Push("Shares an app with '" cf "' (higher in the list), which wins.")
+        out .= "`nShares an app with '" cf "' (higher in the list), which wins"
     }
-    return JoinArray(parts, " ")
+    return out
 }
 
 ; ------------------------------------------------------------------------------
@@ -715,39 +835,52 @@ BuildPresetsTab(g, dark, tabIdx := 0) {
     btnMore := g.AddButton("x" moreX " y44 w" tbW " h26", "More " arrow)
     txtActive := g.AddText("x28 y76 w" (lay.bw - 6) " h20 +0x100", "")
 
-    ; ---- selected preset ----
-    AddSectionBox(g, lay.bx, 100, lay.bw, 410, "Selected Preset", dark)
+    ; ---- card 1: name ----
+    AddSectionBox(g, lay.bx, 100, lay.bw, 58, "Preset", dark)
     lblName := g.AddText("x42 y128 w50 +0x100", "Name")
     edtName := g.AddEdit("x96 y124 w" (lay.ir - 110 - 10 - 96) " -Multi Limit48")
     chkOn := g.AddCheckbox("x" (lay.ir - 110) " y126 w110", "Enabled")
-    lblApps := g.AddText("x42 y156 w" lay.iw " +0x100", "Apps that activate this preset  (the first matching preset in the list wins)")
-    lbApps := g.AddListBox("x42 y178 w" (lay.ir - 120 - 10 - 42) " r4")
-    btnAdd := g.AddButton("x" (lay.ir - 120) " y178 w120 h26", "Add App " arrow)
-    btnRem := g.AddButton("x" (lay.ir - 120) " y208 w120 h26", "Remove")
-    chkFg := g.AddCheckbox("x42 y262 w" lay.iw, "Only while one of these apps is the focused window (not just open)")
-    chkNever := g.AddCheckbox("x42 y288 w" lay.iw, "Never dim, black out or hide anything while this preset is active")
-    lblCaption := g.AddText("x42 y320 w" lay.iw " +0x100", "Overrides while active  (0 = keep the normal setting)")
-    lblM1S := g.AddText("x42 y346 w" lay.lblW " +0x100", "Monitor 1 delay (s)")
-    edtM1S := g.AddEdit("x" lay.e1 " y342 w56 Number Limit4")
-    lblM1D := g.AddText("x" lay.c2x " y346 w" lay.lblW " +0x100", "Monitor 1 dim %")
-    edtM1D := g.AddEdit("x" lay.e2 " y342 w56 Number Limit3")
-    lblM2S := g.AddText("x42 y376 w" lay.lblW " +0x100", "Monitors 2+ delay (s)")
-    edtM2S := g.AddEdit("x" lay.e1 " y372 w56 Number Limit4")
-    lblM2D := g.AddText("x" lay.c2x " y376 w" lay.lblW " +0x100", "Monitors 2+ dim %")
-    edtM2D := g.AddEdit("x" lay.e2 " y372 w56 Number Limit3")
-    lblDesk := g.AddText("x42 y406 w" lay.lblW " +0x100", "Desktop icons idle (s)")
-    edtDesk := g.AddEdit("x" lay.e1 " y402 w56 Number Limit4")
-    chkTbHide := g.AddCheckbox("x" lay.c2x " y404 w" lay.colW, "Hide the taskbar while active")
-    txtSum := g.AddText("x42 y438 w" lay.iw " h36", "")
-    btnW4 := Floor((lay.iw - 18) / 4)
-    btnUp := g.AddButton("x42 y476 w" btnW4 " h26", "Move Up")
-    btnDn := g.AddButton("x" (42 + btnW4 + 6) " y476 w" btnW4 " h26", "Move Down")
-    btnPin := g.AddButton("x" (42 + 2 * (btnW4 + 6)) " y476 w" btnW4 " h26", "Activate Now")
-    btnReset := g.AddButton("x" (42 + 3 * (btnW4 + 6)) " y476 w" btnW4 " h26", "Reset Overrides")
 
-    ruleCtrls := [lblApps, lbApps, btnAdd, btnRem, chkFg, chkNever]
+    ; ---- card 2: when it turns on ----
+    AddSectionBox(g, lay.bx, 166, lay.bw, 176, "Turns on when", dark)
+    lbApps := g.AddListBox("x42 y194 w" (lay.ir - 120 - 10 - 42) " r4")
+    btnAdd := g.AddButton("x" (lay.ir - 120) " y194 w120 h28", "Add App " arrow)
+    btnRem := g.AddButton("x" (lay.ir - 120) " y228 w120 h28", "Remove")
+    chkFg := g.AddCheckbox("x42 y282 w" lay.iw, "Only while the app is in focus (not just open)")
+    chkTime := g.AddCheckbox("x42 y310 w170", "Only between")
+    edtTimeFrom := g.AddEdit("x216 y306 w84 -Multi Limit8 Center")
+    lblTimeAnd := g.AddText("x308 y310 w30 +0x100 Center", "and")
+    edtTimeTo := g.AddEdit("x344 y306 w84 -Multi Limit8 Center")
+    ddlTimeFmt := g.AddDropDownList("x" (lay.ir - 96) " y306 w96", ["24-hour", "12-hour"])
+
+    ; ---- card 3: what it does ----
+    AddSectionBox(g, lay.bx, 350, lay.bw, 176, "While it's on", dark)
+    chkNever := g.AddCheckbox("x42 y376 w" lay.iw, "Never dim or hide anything")
+    lblCaption := g.AddText("x42 y408 w" (lay.iw - 150) " +0x100", "Or fine-tune  (0 = use my normal setting)")
+    btnReset := g.AddButton("x" (lay.ir - 140) " y403 w140 h26", "Reset to normal")
+    lblM1S := g.AddText("x42 y440 w" lay.lblW " +0x100", "Monitor 1 delay (s)")
+    edtM1S := g.AddEdit("x" lay.e1 " y436 w56 Number Limit4")
+    lblM1D := g.AddText("x" lay.c2x " y440 w" lay.lblW " +0x100", "Monitor 1 dim %")
+    edtM1D := g.AddEdit("x" lay.e2 " y436 w56 Number Limit3")
+    lblM2S := g.AddText("x42 y470 w" lay.lblW " +0x100", "Monitors 2+ delay (s)")
+    edtM2S := g.AddEdit("x" lay.e1 " y466 w56 Number Limit4")
+    lblM2D := g.AddText("x" lay.c2x " y470 w" lay.lblW " +0x100", "Monitors 2+ dim %")
+    edtM2D := g.AddEdit("x" lay.e2 " y466 w56 Number Limit3")
+    lblDesk := g.AddText("x42 y500 w" lay.lblW " +0x100", "Desktop icons idle (s)")
+    edtDesk := g.AddEdit("x" lay.e1 " y496 w56 Number Limit4")
+    chkTbHide := g.AddCheckbox("x" lay.c2x " y498 w" lay.colW, "Hide the taskbar")
+
+    ; ---- summary + actions ----
+    txtSum := g.AddText("x42 y536 w" lay.iw " h44", "")
+    btnW3 := Floor((lay.iw - 12) / 3)
+    btnUp := g.AddButton("x42 y582 w" btnW3 " h30", "Move Up")
+    btnDn := g.AddButton("x" (42 + btnW3 + 6) " y582 w" btnW3 " h30", "Move Down")
+    btnPin := g.AddButton("x" (42 + 2 * (btnW3 + 6)) " y582 w" btnW3 " h30", "Activate Now")
+
+    ruleCtrls := [lbApps, btnAdd, btnRem, chkFg, chkNever, chkTime]
+    timeCtrls := [edtTimeFrom, lblTimeAnd, edtTimeTo, ddlTimeFmt]
     overrideCtrls := [lblM1S, edtM1S, lblM1D, edtM1D, lblM2S, edtM2S, lblM2D, edtM2D, lblDesk, edtDesk, chkTbHide, btnReset]
-    allCtrls := [lblPreset, ddl, btnNew, btnDup, btnDel, btnMore, lblName, edtName, chkOn, lblApps, lbApps, btnAdd, btnRem, chkFg, chkNever
+    allCtrls := [lblPreset, ddl, btnNew, btnDup, btnDel, btnMore, lblName, edtName, chkOn, lbApps, btnAdd, btnRem, chkFg, chkNever, chkTime, edtTimeFrom, lblTimeAnd, edtTimeTo, ddlTimeFmt
         , lblM1S, edtM1S, lblM1D, edtM1D, lblM2S, edtM2S, lblM2D, edtM2D, lblDesk, edtDesk, chkTbHide, btnUp, btnDn, btnPin, btnReset
 ]
     for ctlItem in allCtrls {
@@ -763,6 +896,10 @@ BuildPresetsTab(g, dark, tabIdx := 0) {
     RegisterTip(lbApps, "The preset is active while any of these programs is running (or focused, if that box is ticked). Matching is by .exe file name.")
     RegisterTip(btnAdd, "Browse for a program, pick one that is open right now, or type its .exe name.")
     RegisterTip(chkFg, "On: the preset only applies while one of these programs is the window you are working in. Off: it applies whenever one of them is running, even in the background.")
+    RegisterTip(chkTime, "Limits the preset to a time of day, every day. It can cross midnight (10 PM to 7 AM). With apps listed: those apps, only inside the window. With no apps listed: a night / day profile that needs no app.")
+    RegisterTip(edtTimeFrom, "Start time. Type it either way: 22:00, 2200, 10pm or 10:00 PM.")
+    RegisterTip(ddlTimeFmt, "How times are shown: 24-hour (22:00) or 12-hour (10:00 PM). Applies to every preset; you can type times either way.")
+    RegisterTip(edtTimeTo, "End time (same formats). The same time as the start means all day.")
     RegisterTip(chkNever, "While this preset is active nothing dims or blacks out, and the cursor, icons and taskbar are left alone.")
     RegisterTip(edtM1S, "Idle delay for Monitor 1 in every situation except a paused video. 0 = use the normal delays.")
     RegisterTip(edtM1D, "Dim level for Monitor 1 while this preset is active (100 = full blackout). 0 = use the normal level.")
@@ -771,7 +908,7 @@ BuildPresetsTab(g, dark, tabIdx := 0) {
     RegisterTip(edtDesk, "Seconds of idle time before the cursor is hidden and desktop icons fade. 0 = use the normal delay.")
     RegisterTip(chkTbHide, "Turns on Windows' taskbar auto-hide while this preset is active, then puts it back as it was. Ignored by 'Never dim' presets.")
     RegisterTip(btnPin, "Switches this preset on right now, whatever is running. It stays on until you release it, disable the preset or restart OLED Engine.")
-    RegisterTip(btnReset, "Sets every override above back to 0 (use the normal settings).")
+    RegisterTip(btnReset, "Sets every number below back to 0 (use your normal settings).")
 
     ; ---- helpers (nested functions: every variable they assign is declared local on purpose) ----
     SelPreset() {
@@ -787,6 +924,7 @@ BuildPresetsTab(g, dark, tabIdx := 0) {
         SetControlsEnabled([btnDup, btnDel, lblName, edtName, chkOn], hasSel)
         SetControlsEnabled(ruleCtrls, presetOn)
         SetControlsEnabled(overrideCtrls, presetOn && !neverOn)
+        SetControlsEnabled(timeCtrls, presetOn && !!chkTime.Value)
         SetControlsEnabled([btnUp], hasSel && state["sel"] > 1)
         SetControlsEnabled([btnDn], hasSel && state["sel"] < Presets.Length)
         SetControlsEnabled([btnPin], presetOn)
@@ -802,7 +940,9 @@ BuildPresetsTab(g, dark, tabIdx := 0) {
             ; Explain why the selected preset is not active, so the line never looks stuck
             if !sp.enabled {
                 msg .= "  -  '" sp.name "' is switched off"
-            } else if (sp.paths.Length = 0) {
+            } else if (sp.timeOn && !PresetInTimeWindow(sp)) {
+                msg .= "  -  '" sp.name "' is outside its time window (" PresetShowTime(sp.timeFrom) " to " PresetShowTime(sp.timeTo) ")"
+            } else if (sp.paths.Length = 0 && !sp.timeOn) {
                 msg .= "  -  '" sp.name "' has no apps yet (add one or use Activate Now)"
             } else {
                 msg .= "  -  waiting for one of its apps " (sp.fgOnly ? "to be focused" : "to start")
@@ -847,6 +987,10 @@ BuildPresetsTab(g, dark, tabIdx := 0) {
                 chkFg.Value := sp.fgOnly ? 1 : 0
                 chkNever.Value := sp.neverDim ? 1 : 0
                 chkTbHide.Value := sp.tbHide ? 1 : 0
+                chkTime.Value := sp.timeOn ? 1 : 0
+                ddlTimeFmt.Value := PresetUse12h() ? 2 : 1
+                edtTimeFrom.Value := PresetShowTime(sp.timeFrom)
+                edtTimeTo.Value := PresetShowTime(sp.timeTo)
                 edtM1S.Value := sp.m1Sec
                 edtM1D.Value := sp.m1Dim
                 edtM2S.Value := sp.m2Sec
@@ -858,6 +1002,9 @@ BuildPresetsTab(g, dark, tabIdx := 0) {
                 chkFg.Value := 0
                 chkNever.Value := 0
                 chkTbHide.Value := 0
+                chkTime.Value := 0
+                edtTimeFrom.Value := ""
+                edtTimeTo.Value := ""
                 edtM1S.Value := ""
                 edtM1D.Value := ""
                 edtM2S.Value := ""
@@ -896,6 +1043,28 @@ BuildPresetsTab(g, dark, tabIdx := 0) {
         QueuePresetSave()
     }
 
+    OnTimeFormat(*) {
+        PresetUse12h(ddlTimeFmt.Value = 2)
+        NormalizeTimes()
+        RefreshActiveText()
+        RefreshSummary()
+        SaveSoon()
+    }
+
+    NormalizeTimes(*) {
+        local sp := SelPreset()
+        if !IsObject(sp) {
+            return
+        }
+        state["busy"] := true
+        try {
+            edtTimeFrom.Value := PresetShowTime(sp.timeFrom)
+            edtTimeTo.Value := PresetShowTime(sp.timeTo)
+        } finally {
+            state["busy"] := false
+        }
+    }
+
     ReadEditors(*) {
         local pe
         if (state["busy"]) {
@@ -910,6 +1079,15 @@ BuildPresetsTab(g, dark, tabIdx := 0) {
         pe.fgOnly := !!chkFg.Value
         pe.neverDim := !!chkNever.Value
         pe.tbHide := !!chkTbHide.Value
+        pe.timeOn := !!chkTime.Value
+        local tf := PresetParseHHmm(edtTimeFrom.Value)
+        local tt := PresetParseHHmm(edtTimeTo.Value)
+        if (tf >= 0) {
+            pe.timeFrom := tf    ; half-typed text ("2", "22:") is ignored until it is a valid time
+        }
+        if (tt >= 0) {
+            pe.timeTo := tt
+        }
         pe.m1Sec := PresetInt(edtM1S.Value)
         pe.m1Dim := PresetInt(edtM1D.Value, 100)
         pe.m2Sec := PresetInt(edtM2S.Value)
@@ -984,6 +1162,9 @@ BuildPresetsTab(g, dark, tabIdx := 0) {
         m.Add("Blank preset", (*) => AddNewPreset(NewPresetObj("Preset " (Presets.Length + 1))))
         m.Add()
         for tpl in PresetTemplates() {
+            if tpl.HasProp("sep") {
+                m.Add()
+            }
             m.Add(tpl.label, MakeTemplateAdder(tpl))
         }
         m.Show()
@@ -1283,15 +1464,19 @@ BuildPresetsTab(g, dark, tabIdx := 0) {
     btnDn.OnEvent("Click", (*) => MovePreset(1))
     btnPin.OnEvent("Click", OnPin)
     btnReset.OnEvent("Click", OnResetOverrides)
-    for ctlItem in [edtName, edtM1S, edtM1D, edtM2S, edtM2D, edtDesk] {
+    for ctlItem in [edtName, edtM1S, edtM1D, edtM2S, edtM2D, edtDesk, edtTimeFrom, edtTimeTo] {
         ctlItem.OnEvent("Change", ReadEditors)
     }
-    for ctlItem in [chkOn, chkFg, chkNever, chkTbHide] {
+    for ctlItem in [chkOn, chkFg, chkNever, chkTbHide, chkTime] {
         ctlItem.OnEvent("Click", ReadEditors)
     }
     for ctlItem in [edtM1S, edtM1D, edtM2S, edtM2D, edtDesk] {
         ctlItem.OnEvent("LoseFocus", NormalizeNumbers)
     }
+    for ctlItem in [edtTimeFrom, edtTimeTo] {
+        ctlItem.OnEvent("LoseFocus", NormalizeTimes)    ; snap the box back to the saved HH:mm
+    }
+    ddlTimeFmt.OnEvent("Change", OnTimeFormat)
     edtName.OnEvent("LoseFocus", FinalizeName)
 
     FillDdl(1)

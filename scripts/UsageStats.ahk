@@ -11,7 +11,8 @@
 ;   - The Reset buttons on the Stats tab do NOT touch this history.
 ;
 ;  FILE FORMAT (config\usage_history.ini), one section per day [YYYYMMDD]:
-;     Mon<N>=active,idleDim,manualDim,blackout,triggers,wakes,longestActive     (ms / counts, per monitor N)
+;     Mon<N>=active,idleDim,manualDim,blackout,triggers,wakes,longestActive,hdrMs,sdrMs     (ms / counts, per monitor N;
+;             hdrMs / sdrMs = time that monitor was on in HDR / in SDR, absent in older files)
 ;     Refreshes=<count>   RefreshMs=<sum of the active-time counter at each refresh>
 ;     [Meta] LastRefresh=<YYYYMMDDHH24MISS>
 ;
@@ -35,6 +36,7 @@ class UsageStats {
     static _Gui     := ""
     static _Ctl     := Map()
     static _Cache   := ""
+    static _LiveFn  := ""    ; 1-second refresh of the report, running only while the report window is open
     static _MonList := []
     static _CurS    := ""
     static _CurE    := ""
@@ -72,7 +74,7 @@ class UsageStats {
     }
 
     static _NewBucket() {
-        return { act: 0, idle: 0, man: 0, blk: 0, trig: 0, wake: 0, lng: 0, cur: 0, was: false }
+        return { act: 0, idle: 0, man: 0, blk: 0, trig: 0, wake: 0, lng: 0, cur: 0, was: false, hdr: 0, sdr: 0 }
     }
 
     static _Bucket(mon) {
@@ -134,6 +136,9 @@ class UsageStats {
                 b.act := UsageStats._I(p[1]), b.idle := UsageStats._I(p[2]), b.man := UsageStats._I(p[3])
                 b.blk := UsageStats._I(p[4]), b.trig := UsageStats._I(p[5]), b.wake := UsageStats._I(p[6])
                 b.lng := UsageStats._I(p[7])
+                if (p.Length >= 9) {
+                    b.hdr := UsageStats._I(p[8]), b.sdr := UsageStats._I(p[9])
+                }
             }
             UsageStats._Ref := UsageStats._I(IniRead(ini, day, "Refreshes", "0"))
             UsageStats._RefMs := UsageStats._I(IniRead(ini, day, "RefreshMs", "0"))
@@ -148,7 +153,7 @@ class UsageStats {
         day := UsageStats._Day
         try {
             for mon, b in UsageStats._Mons {
-                IniWrite(b.act "," b.idle "," b.man "," b.blk "," b.trig "," b.wake "," b.lng, ini, day, "Mon" mon)
+                IniWrite(b.act "," b.idle "," b.man "," b.blk "," b.trig "," b.wake "," b.lng "," b.hdr "," b.sdr, ini, day, "Mon" mon)
             }
             IniWrite(UsageStats._Ref, ini, day, "Refreshes")
             IniWrite(UsageStats._RefMs, ini, day, "RefreshMs")
@@ -196,6 +201,40 @@ class UsageStats {
             }
         }
         UsageStats._Dirty := true
+    }
+
+    ; HDR vs SDR time of one monitor. Called once a second by TickOledCare for every monitor whose screen is on;
+    ; memory only (saved with the rest). The HDR state is re-read from Windows at most every 30 s per monitor.
+    static TickHdr(mon, delta) {
+        UsageStats._Ensure()
+        b := UsageStats._Bucket(mon)
+        if UsageStats._IsHdr(mon) {
+            b.hdr += delta
+        } else {
+            b.sdr += delta
+        }
+        UsageStats._Dirty := true
+    }
+
+    static _IsHdr(mon) {
+        static cache := Map()
+        now := A_TickCount
+        if (cache.Has(mon) && (now - cache[mon].t) < 30000) {
+            return cache[mon].v
+        }
+        v := false
+        try v := (mon = MonitorGetPrimary()) ? IsPrimaryDisplayHdrEnabled() : GetMonitorHdrInfo(mon).enabled
+        cache[mon] := { t: now, v: !!v }
+        return !!v
+    }
+
+    ; "6h 20m HDR (62%)  |  3h 50m SDR (38%)"; "not recorded yet" when nothing is recorded
+    static _HdrSdrText(hdr, sdr) {
+        tot := hdr + sdr
+        if (tot <= 0) {
+            return "not recorded yet"
+        }
+        return FormatDuration(hdr, hdr < 3600000) " HDR (" Round(hdr * 100.0 / tot) "%)     |     " FormatDuration(sdr, sdr < 3600000) " SDR (" Round(sdr * 100.0 / tot) "%)"
     }
 
     ; Screen locked / PC asleep: the "continuous active stretch" ends
@@ -249,7 +288,8 @@ class UsageStats {
                     p := StrSplit(v, ",")
                     if (p.Length >= 7) {
                         rec.mons[Integer(mm[1])] := { act: UsageStats._I(p[1]), idle: UsageStats._I(p[2]), man: UsageStats._I(p[3])
-                            , blk: UsageStats._I(p[4]), trig: UsageStats._I(p[5]), wake: UsageStats._I(p[6]), lng: UsageStats._I(p[7]) }
+                            , blk: UsageStats._I(p[4]), trig: UsageStats._I(p[5]), wake: UsageStats._I(p[6]), lng: UsageStats._I(p[7])
+                            , hdr: (p.Length >= 9) ? UsageStats._I(p[8]) : 0, sdr: (p.Length >= 9) ? UsageStats._I(p[9]) : 0 }
                     }
                 } else if (k = "Refreshes") {
                     rec.ref := UsageStats._I(v)
@@ -274,14 +314,14 @@ class UsageStats {
 
     ; Totals + one row per day between s and e (YYYYMMDD). mon = 0 adds every monitor together.
     static _Agg(data, s, e, mon) {
-        agg := { act: 0, idle: 0, man: 0, blk: 0, trig: 0, wake: 0, lng: 0, lngDay: "", ref: 0, refMs: 0, days: 0, rows: []
+        agg := { act: 0, idle: 0, man: 0, blk: 0, trig: 0, wake: 0, lng: 0, lngDay: "", ref: 0, refMs: 0, hdr: 0, sdr: 0, days: 0, rows: []
             , busyDay: "", busyAct: -1, quietDay: "", quietAct: -1 }
         today := SubStr(A_Now, 1, 8)
         d := s
         guard := 0
         while (d <= e && d <= today && guard < 5000) {
             guard += 1
-            row := { day: d, hasData: false, act: 0, idle: 0, man: 0, blk: 0, trig: 0, wake: 0, lng: 0 }
+            row := { day: d, hasData: false, act: 0, idle: 0, man: 0, blk: 0, trig: 0, wake: 0, lng: 0, hdr: 0, sdr: 0 }
             if data.Has(d) {
                 rec := data[d]
                 for m, b in rec.mons {
@@ -291,6 +331,7 @@ class UsageStats {
                     row.hasData := true
                     row.act += b.act, row.idle += b.idle, row.man += b.man, row.blk += b.blk
                     row.trig += b.trig, row.wake += b.wake
+                    row.hdr += b.hdr, row.sdr += b.sdr
                     row.lng := Max(row.lng, b.lng)
                 }
                 agg.ref += rec.ref
@@ -300,6 +341,7 @@ class UsageStats {
                 agg.days += 1
                 agg.act += row.act, agg.idle += row.idle, agg.man += row.man, agg.blk += row.blk
                 agg.trig += row.trig, agg.wake += row.wake
+                agg.hdr += row.hdr, agg.sdr += row.sdr
                 if (row.lng > agg.lng) {
                     agg.lng := row.lng
                     agg.lngDay := d
@@ -400,7 +442,8 @@ class UsageStats {
             "Busiest / quietest`nThe days in this period with the most and the least active time.",
             "Dimmed by`nWhere the dimmed time came from: automatic idle dim, manual dim (hotkey, tray, button) or manual blackout.",
             "Pixel refresh`nHow many pixel refreshes were done in this period, and when the last one was.",
-            "Next refresh`nActive time since the last pixel refresh compared with your reminder target, and an estimate of when the next one is due at this period's pace."
+            "Next refresh`nActive time since the last pixel refresh compared with your reminder target, and an estimate of when the next one is due at this period's pace.",
+            "HDR / SDR`nHow long the selected monitor was on in HDR and in SDR during this period (all monitors added together when 'All' is chosen).`nTime with the screen blacked out or switched off is not counted. HDR is brighter, so more HDR time means more panel wear."
         ]
         tiles := []
         for i, d in tileDefs {
@@ -420,7 +463,7 @@ class UsageStats {
 
         ; ---- row 4: short detail rows (label + value) ----
         dRows := []
-        for i, nm in ["Busiest / quietest", "Dimmed by", "Pixel refresh", "Next refresh"] {
+        for i, nm in ["Busiest / quietest", "Dimmed by", "Pixel refresh", "Next refresh", "HDR / SDR"] {
             ry := 194 + (i - 1) * 22
             rl := UsageStats._Txt(g, "x16 y" ry " w120 h18", nm, 9.5, false, true, dark)
             rv := UsageStats._Txt(g, "x140 y" ry " w576 h18", "", 9.5, false, false, dark)
@@ -430,9 +473,9 @@ class UsageStats {
         }
 
         ; ---- row 5: daily table ----
-        UsageStats._Txt(g, "x16 y294 w200 h20", "Daily breakdown", 9.5, true, false, dark)
-        chkMore := g.AddCheckBox("x556 y292 w160 h22 Right", "More columns")
-        lv := g.AddListView("x16 y320 w700 h214 -Multi -HScroll Grid NoSortHdr", ["Date", "Active", "Dimmed", "Idle dim", "Manual", "Blackout", "Dim %", "Dim events", "Wakes", "Longest"])
+        UsageStats._Txt(g, "x16 y316 w200 h20", "Daily breakdown", 9.5, true, false, dark)
+        chkMore := g.AddCheckBox("x556 y314 w160 h22 Right", "More columns")
+        lv := g.AddListView("x16 y342 w700 h192 -Multi -HScroll Grid NoSortHdr", ["Date", "Active", "Dimmed", "Idle dim", "Manual", "Blackout", "Dim %", "Dim events", "Wakes", "Longest"])
         UsageStats._SetCols(lv, false)
 
         ; ---- bottom bar ----
@@ -469,6 +512,8 @@ class UsageStats {
         UsageStats._TipKey := ""
         UsageStats._TipFn := ObjBindMethod(UsageStats, "_HeaderTip")
         SetTimer(UsageStats._TipFn, 120)    ; only while this window is open
+        UsageStats._LiveFn := ObjBindMethod(UsageStats, "_LiveTick")
+        SetTimer(UsageStats._LiveFn, 1000)    ; live numbers: only while this window is open
 
         UsageStats._Update()
         ShowWithFade(g, "AutoSize Center")
@@ -493,6 +538,10 @@ class UsageStats {
     }
 
     static _Close() {
+        if IsObject(UsageStats._LiveFn) {
+            SetTimer(UsageStats._LiveFn, 0)
+            UsageStats._LiveFn := ""
+        }
         if IsObject(UsageStats._TipFn) {
             SetTimer(UsageStats._TipFn, 0)
             UsageStats._TipFn := ""
@@ -592,6 +641,39 @@ class UsageStats {
     }
 
     ; Recomputes everything from the cached history (cheap: no disk access)
+    ; Every second while the report is open: put today's in-memory numbers into the cached history and redraw.
+    ; Nothing runs when the window is closed or minimised (the recording itself is only a few additions per second).
+    static _LiveTick() {
+        g := UsageStats._Gui
+        if (!IsObject(g) || !IsObject(UsageStats._Cache)) {
+            return
+        }
+        try {
+            if (WinGetMinMax("ahk_id " g.Hwnd) = -1) {
+                return
+            }
+        }
+        try {
+            if IsScriptWindowDrag() {
+                return
+            }
+        }
+        UsageStats._RefreshToday()
+        UsageStats._Update()
+    }
+
+    static _RefreshToday() {
+        UsageStats._Ensure()
+        if (UsageStats._Mons.Count = 0) {
+            return
+        }
+        rec := { mons: Map(), ref: UsageStats._Ref, refMs: UsageStats._RefMs }
+        for mon, b in UsageStats._Mons {
+            rec.mons[mon] := { act: b.act, idle: b.idle, man: b.man, blk: b.blk, trig: b.trig, wake: b.wake, lng: b.lng, hdr: b.hdr, sdr: b.sdr }
+        }
+        UsageStats._Cache[UsageStats._Day] := rec
+    }
+
     static _Update() {
         ctl := UsageStats._Ctl
         if (!IsObject(UsageStats._Gui) || !ctl.Has("ddlP")) {
@@ -641,6 +723,7 @@ class UsageStats {
             avgAtRef := (agg.ref > 0) ? ("     |     avg active time at refresh " FormatDuration(agg.refMs // agg.ref, false)) : ""
             L.Push("Pixel refreshes this period:  " agg.ref "     |     last:  " lastTxt avgAtRef)
             L.Push("Since last refresh:  " UsageStats._RefreshLine(pri))
+            L.Push("HDR / SDR time:  " UsageStats._HdrSdrText(agg.hdr, agg.sdr))
             L.Push("Compared with:  " (per.ps != "" ? (UsageStats._D(per.ps) "  to  " UsageStats._D(per.pe) "  (previous period)") : "nothing (all-time view)"))
         }
         UsageStats._Lines := L
@@ -701,10 +784,16 @@ class UsageStats {
             }
             StatsSetText(rows[3], agg.ref " this period     |     " lastTxt)
             StatsSetText(rows[4], UsageStats._RefreshLine(pri))
+            StatsSetText(rows[5], UsageStats._HdrSdrText(agg.hdr, agg.sdr))
         }
 
         lv := ctl["lv"]
         lv.Opt("-Redraw")
+        topIdx := 0, perPage := 0
+        try {
+            topIdx := SendMessage(0x1027, 0, 0, lv.Hwnd)    ; LVM_GETTOPINDEX
+            perPage := SendMessage(0x1028, 0, 0, lv.Hwnd)    ; LVM_GETCOUNTPERPAGE
+        }
         lv.Delete()
         for row in agg.rows {
             if row.hasData {
@@ -725,6 +814,9 @@ class UsageStats {
             lv.Add("", "TOTAL", FormatDuration(agg.act, false), FormatDuration(agg.idle + agg.man + agg.blk, false)
                 , FormatDuration(agg.idle, false), FormatDuration(agg.man, false), FormatDuration(agg.blk, false)
                 , Round(UsageStats._DimPct(agg), 1) "%", agg.trig, agg.wake, FormatDuration(agg.lng, false))
+        }
+        if (topIdx > 0 && lv.GetCount() > 0) {    ; the live refresh must not scroll the table back to the top
+            try SendMessage(0x1013, Min(lv.GetCount(), topIdx + perPage) - 1, 0, lv.Hwnd)    ; LVM_ENSUREVISIBLE
         }
         lv.Opt("+Redraw")
     }
@@ -1414,7 +1506,7 @@ class UsageStats {
             throw Error("Cannot open the file for writing.")
         }
         ; Monitor first and spelled out ("Monitor 1"), rows grouped by monitor then date, short headers that fit Excel's default column width
-        f.Write(StrReplace("Monitor;Date;Day;Active min;Idle min;Manual min;Black min;Dim %;Trig;Wakes;Long min;Refresh", ";", sep) "`r`n")
+        f.Write(StrReplace("Monitor;Date;Day;Active min;Idle min;Manual min;Black min;Dim %;Trig;Wakes;Long min;Refresh;HDR min;SDR min", ";", sep) "`r`n")
         byMon := Map()
         n := 0
         d := s
@@ -1430,7 +1522,7 @@ class UsageStats {
                     pctTxt := StrReplace(pct "", ".", dec)
                     ; pixel refreshes belong to Monitor 1's counter: written once per day, on the first row of that day
                     cols := ["Monitor " m, FormatTime(d "000000", "dd/MM/yyyy"), FormatTime(d "000000", "ddd"), Round(b.act / 60000), Round(b.idle / 60000), Round(b.man / 60000)
-                        , Round(b.blk / 60000), pctTxt, b.trig, b.wake, Round(b.lng / 60000), (firstRow ? rec.ref : 0)]
+                        , Round(b.blk / 60000), pctTxt, b.trig, b.wake, Round(b.lng / 60000), (firstRow ? rec.ref : 0), StrReplace(Round(b.hdr / 60000, 1) "", ".", dec), StrReplace(Round(b.sdr / 60000, 1) "", ".", dec)]
                     if !byMon.Has(m) {
                         byMon[m] := []
                     }

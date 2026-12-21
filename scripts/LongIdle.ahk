@@ -378,4 +378,4 @@ BuildLongIdleCareRows(g, dark, y1, y2) {
     }
     btnTest.OnEvent("Click", OnTest)
     SetStates()
-}
+}

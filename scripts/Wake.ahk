@@ -186,6 +186,14 @@ FastWakePoll(resetBaseline := false) {
         ; real mouse movement
         wakeHookInitX := curX
         wakeHookInitY := curY
+        ; [game-pointer] a game owns the foreground on ANOTHER monitor and the mouse is only playing it (the unclipped pointer
+        ; drifted over): credit the game's monitor, never wake the monitor the invisible pointer landed on. Clicks / scrolls too.
+        gameMon := GetGamePointerDriftMon(curX, curY)
+        if (gameMon > 0) {
+            MonitorGet(gameMon, &gmL, &gmT, &gmR, &gmB)
+            TriggerInstantWake((gmL + gmR) // 2, (gmT + gmB) // 2, !!(lPress || rPress || wheelNow), false)
+            return
+        }
         if !onPrimary {
             CursorRevealTick(true)
             ; Secondary monitor: a click always wakes. Plain mouse movement also wakes a MANUALLY dimmed / blacked-out monitor
@@ -204,6 +212,15 @@ FastWakePoll(resetBaseline := false) {
         isKbOnly := !(lPress || rPress || wheelNow)
         if (isKbOnly && (A_TickCount - lastMonitorHotkeyTick) < MONITOR_HOTKEY_QUIET_MS) {
             return
+        }
+        ; [game-pointer] click / scroll without moving, pointer parked on another monitor while a game has the foreground = game input
+        if !isKbOnly {
+            gameMon := GetGamePointerDriftMon(curX, curY)
+            if (gameMon > 0) {
+                MonitorGet(gameMon, &gmL, &gmT, &gmR, &gmB)
+                TriggerInstantWake((gmL + gmR) // 2, (gmT + gmB) // 2, true, false)
+                return
+            }
         }
         TriggerInstantWake(curX, curY, true, isKbOnly)
     }

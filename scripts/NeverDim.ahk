@@ -895,4 +895,4 @@ class NeverDim {
             try WinActivate("ahk_id " SettingsGui.Hwnd)
         }
     }
-}
+}

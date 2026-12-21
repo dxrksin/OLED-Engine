@@ -34,6 +34,11 @@ if (A_Args.Length >= 2 && A_Args[1] = "--cursor-watchdog") {
     ExitApp()
 }
 
+; --- Command-line control (scripts\CliIpc.ahk): "OLED_Engine.exe --blackout on" hands the command to the RUNNING copy and exits ---
+if CliIsCommandLaunch() {
+    ExitApp(CliRunClient())
+}
+
 ; --- Enforce single instance for normal launches (with clean handoff for updates, elevation & reload) ---
 gSingleInstanceMutex := 0
 waitHandoffPid := GetWaitPidArg()
@@ -110,6 +115,10 @@ BrowserPreviewFadeMs := 350
 ;   FIX   fixes-5: "switch failed" - an elevated OLED Engine refused NVPI outside Program Files (e.g. OneDrive\Documents); NVPI is now started with normal rights through Explorer there, and the
 ;         reason of a failed switch is shown under the status. Apps closed for a game are saved in AutomationConfig.ini ([ClosedApps]) and reopened after a restart / reload,
 ;         when Automation is switched off mid-game, and even if the G-Sync step fails; reopening uses the app's main process (not a --type=renderer helper). Status lines are left aligned.   (2026-12-19)
+;   FIX   dpi-fix (2026-12-21): above 100% Windows scaling the tab-switch "curtain" copied the wrong part of the screen (a stretched ghost of whatever was behind
+;         the window flashed on every tab change): it now measures and places itself in real screen pixels (TabPageScreenRectPhys, TabCurtainShow), and is skipped
+;         if its rectangle does not lie inside the window. The Settings window is built in "GDI-scaled" mode when the script sees 96 DPI, so its text is no longer
+;         stretched (blurry) on scaled monitors (UI_Dpi_Crisp, DpiSettingsBegin). A "DPI:" line in the debug log shows what scaling the window really got.
 ;   FIX   fixes-4: G-Sync automation tab (App Automation.ahk): the saved ON / OFF state was loaded into throw-away local variables (missing global declarations in LoadAutomationConfig),
 ;         so the label and badge could show the opposite state and "switch failed" stuck around; now loaded correctly. Status header no longer cuts text off (state on one line,
 ;         "Game Mode: <game>" on the next, long text ends in "..."), list buttons are a little wider. Steam Controller: batched HID reports are handled and analysis is throttled (CPU).   (2026-12-19)
@@ -118,6 +127,7 @@ BrowserPreviewFadeMs := 350
 ;         the state shows "Unknown" until it is confirmed instead of guessing ON, "switch failed" is shown when an import did not work, and the NVPI window text never overrules a confirmed state.
 ;         Scroll wheel warning / second tray icon: the --cursor-watchdog helper has no hotkeys (Wake.ahk registers the wheel hotkeys at run time, main process only).
 ;         NEW Steam Controller (VID_28DE HID, wireless puck) counts as activity: scripts\SteamController.ahk (Raw Input), off with [General] SteamControllerDetect=0 in settings.ini.   (2026-12-19)
+;         NEW Sony PlayStation controllers (VID_054C: DualShock 3 / 4, DS4 wireless adapter, DualSense, DualSense Edge, PS Classic, PS Move) count as activity: matched by product ID in scripts\Controllers.ahk, known report layouts trimmed to buttons / sticks / triggers so counters and gyro cannot keep the screens awake. Same switch: [General] ControllerHidDetect=0.   (2026-12-21)
 ;   FIX   fixes-2: Settings fits high-DPI screens (scroll bar), popups follow DPI scaling, one debug-log watcher, full blank-cursor check,
 ;         browser fallback height migration, full paths in Never Dim, UTF-16 ini files, Reset This Tab, tray drag capture loss,
 ;         Max / Kick title matching, re-entrancy guards, G-Sync badge cache limit, long-idle respects live streams.   (2026-12-17)
@@ -235,7 +245,7 @@ Active_HDR_Mode               := false        ; [true / false] Tracks / sets Mon
 Comp_Game_Auto_SDR_Enabled    := false        ; [true / false] Switch Monitor 1 to SDR when a competitive game starts
 Primary_Dim_Percent           := 100        ; [Percent 0-100] SDR / Unified dim level (100 = pure #000000 blackout, 0 = off)
 Primary_HDR_Dim_Percent       := 100        ; [Percent 0-100] HDR dim level (100 = pure #000000 blackout, 0 = off)
-Primary_Fade_Ms               := 757        ; [Milliseconds] Smooth fade speed for Monitor 1 (0 = instant)
+Primary_Fade_Ms               := 728        ; [Milliseconds] Smooth fade speed for Monitor 1 (0 = instant)
 
 ; --- Display Care, Sounds, Theme & Debug Log ---
 UI_Dark_Mode                  := true        ; [true / false] true = Dark Mode, false = Light Mode
@@ -372,7 +382,7 @@ Mon5_Hotkey                   := ""        ; [AHK Hotkey] Toggle Dim / Blackout 
 Util_CursorRestore_Hotkey     := ""        ; [AHK Hotkey] Custom Restore Cursor shortcut (blank = Left Ctrl+Left Alt+C)
 Util_Diagnostics_Hotkey       := ""        ; [AHK Hotkey] Custom Diagnostic Report shortcut (blank = Left Ctrl+Left Alt+H)
 Util_DevReload_Hotkey         := ""        ; [AHK Hotkey] Custom Reload Script shortcut (blank = Left Ctrl+Left Alt+R)
-Util_Peek_Hotkey              := ""        ; [AHK Hotkey] Peek: HOLD to undim every screen, release to dim again at once (blank = off)
+Util_Peek_Hotkey              := "F10"        ; [AHK Hotkey] Peek: HOLD to undim every screen, release to dim again at once (blank = off)
 Util_ToggleAll_Hotkey         := ""        ; [AHK Hotkey] Toggle Dim / Blackout on ALL monitors with one key (blank = off)
 Util_OpenSettings_Hotkey      := ""        ; [AHK Hotkey] Custom Open Settings shortcut (blank = Left Ctrl+Left Alt+S). Works while the tray icon is hidden
 UtilityHkCtrls                := Map()
@@ -629,6 +639,7 @@ lastWheelTick                      := 0    ; [wheel-wake] A_TickCount of the las
 prevRButtonDown                    := false
 lastMouseX                         := -99999
 lastMouseY                         := -99999
+lastGamepadPackets                 := [0, 0, 0, 0]
 
 cachedDisplayTopo                  := ""
 lastDisplayTopoTick                := 0
@@ -694,6 +705,7 @@ UI_Flat_Tabs                       := true     ; true = no square frame around t
 UI_Soft_Look                       := true     ; true = softer, thinner outlines on tabs and group boxes
 UI_Smooth_Paint                    := false    ; true = double-buffered window painting. Known to hide / flicker the tab contents, keep OFF
 UI_Tab_Curtain                     := true     ; [tab-curtain] true = the old page stays on screen (as a picture) until the new page is fully painted, so switching tabs shows no flicker. false = old behaviour
+UI_Dpi_Crisp                      := true     ; [dpi-crisp] true = when Windows scaling is not 100%, the Settings window is drawn "GDI-scaled" so its text stays sharp instead of being stretched (blurry). Set false to go back to the old look
 ThemeRebuilding                    := false
 ColorDialogOpen                    := false
 ThemeBackdropActive                := false    ; true while Mica / Mica Alt / Acrylic is applied (window background paints black = see-through)
@@ -793,7 +805,8 @@ if (Run_As_Admin && !A_IsAdmin) {
 SyncWindowsTaskbarAutoHide(PresetTaskbarTarget(), true)
 SetTimer(CheckLongIdle, 5000)
 OnExit(CleanupOnExit)
-OnExit((*) => StopCursorWatchdog())    ; after a normal cleanup the watchdog has nothing left to do
+; [exit-restore] The cursor watchdog is no longer stopped here: if the cleanup above failed or got stuck it is the safety net, and when it
+; runs after a clean exit it only repeats the (harmless) restore and then ends by itself.
 
 InitUpdater()
 DebugLogEvent("================ OLED Engine started (build " BUILD_ID ") ================")
@@ -842,6 +855,7 @@ SetTimer(CheckStartupOledRefreshReminder, -800)
 ;   GeneralTab.ahk              - The General tab layout (BuildGeneralTab): theme, startup, tray menu order, game / never-dim lists, backup, export / import
 ;   Theme.ahk                   - UI colors (dark / light, custom + accent, eyedropper, palette) + Mica / Acrylic backdrops + control skinning / window drawing helpers
 ;   TrayMenuTheme.ahk           - The tray popup menu's custom color: owner-draw rows, popup hook, background brush
+;   CliIpc.ahk                  - Command-line control: OLED_Engine.exe --blackout / --preset / --status ... talks to the running copy (WM_COPYDATA)
 ; ------------------------------------------------------------------------------
 #Include %A_ScriptDir%\scripts\Logging.ahk
 #Include %A_ScriptDir%\scripts\AppLifecycle.ahk
@@ -871,6 +885,8 @@ SetTimer(CheckStartupOledRefreshReminder, -800)
 #Include %A_ScriptDir%\scripts\WindowChrome.ahk
 #Include %A_ScriptDir%\scripts\TrayMenuTheme.ahk
 #Include %A_ScriptDir%\scripts\SettingsPortability.ahk
+#Include %A_ScriptDir%\scripts\CliIpc.ahk
+CliIpcInit()    ; starts listening for command-line commands (OLED_Engine.exe --blackout on, --preset Gaming ...)
 
 if !(Start_Minimized && HasStartupArg()) {
     OpenSettingsGui(1)
@@ -1351,6 +1367,7 @@ TabCurtainShow() {
     }
     t0 := A_TickCount
     st.t0 := t0
+    physCtx := 0
     try {
         hG := SettingsGui.Hwnd
         ; only when the window is really in front and not minimised: the picture is taken from the screen
@@ -1358,10 +1375,14 @@ TabCurtainShow() {
             DebugLogEvent("tab-curtain: skipped, Settings window is not the foreground window", "DEBUG")
             return false
         }
-        if !TabPageScreenRect(&x, &y, &w, &h, true) {
+        ; [dpi-fix] the page rectangle in REAL screen pixels. The old code measured it in the window's own (scaled) units but copied
+        ; the screen in real pixels, so at any Windows scaling above 100% it grabbed the wrong part of the screen (the ghost / flicker).
+        if !TabPageScreenRectPhys(&x, &y, &w, &h) {
             DebugLogEvent("tab-curtain: skipped, page rectangle not found", "DEBUG")
             return false
         }
+        ; everything below talks to the screen in real pixels (screen picture, curtain window): per-monitor-v2 for this block only
+        physCtx := DllCall("SetThreadDpiAwarenessContext", "Ptr", -4, "Ptr")
         ; 1) picture of the page area, straight from the screen (what the user sees right now)
         hdcScr := DllCall("GetDC", "Ptr", 0, "Ptr")
         hdcMem := DllCall("CreateCompatibleDC", "Ptr", hdcScr, "Ptr")
@@ -1401,8 +1422,64 @@ TabCurtainShow() {
         return true
     } catch as e {
         DebugLogEvent("tab-curtain: ERROR " e.Message " (line " e.Line ", " e.What ")", "WARN")
+    } finally {
+        if physCtx {
+            DllCall("SetThreadDpiAwarenessContext", "Ptr", physCtx, "Ptr")
+        }
     }
     TabCurtainHide()
+    return false
+}
+
+; [dpi-fix] Same page area as TabPageScreenRect (toBottom), but in REAL screen pixels whatever DPI mode the Settings window runs in.
+; The window answers in its own (possibly scaled-down) units, the screen picture needs real pixels: the two are tied together with
+; the ratio between the window's client width in real pixels and in its own units. Returns false (no curtain) if the result does
+; not lie inside the window, so a wrong rectangle can never put a wrong picture on screen.
+TabPageScreenRectPhys(&x, &y, &w, &h) {
+    global SettingsGui, SettingsTabsCtrl
+    x := 0
+    y := 0
+    w := 0
+    h := 0
+    ctx := 0
+    try {
+        hG := SettingsGui.Hwnd
+        rcL := Buffer(16, 0)
+        DllCall("GetClientRect", "Ptr", hG, "Ptr", rcL)    ; the window's own units
+        item := Buffer(16, 0)
+        SendMessage(0x130A, 0, item, SettingsTabsCtrl.Hwnd)    ; TCM_GETITEMRECT (answers in the window's own units)
+        rcP := Buffer(16, 0)
+        org := Buffer(8, 0)
+        tr := Buffer(16, 0)
+        wr := Buffer(16, 0)
+        ctx := DllCall("SetThreadDpiAwarenessContext", "Ptr", -4, "Ptr")
+        DllCall("GetClientRect", "Ptr", hG, "Ptr", rcP)
+        DllCall("ClientToScreen", "Ptr", hG, "Ptr", org)
+        DllCall("GetWindowRect", "Ptr", SettingsTabsCtrl.Hwnd, "Ptr", tr)
+        DllCall("GetWindowRect", "Ptr", hG, "Ptr", wr)
+        if ctx {
+            DllCall("SetThreadDpiAwarenessContext", "Ptr", ctx, "Ptr")
+            ctx := 0
+        }
+        logW := NumGet(rcL, 8, "Int")
+        s := (logW > 0) ? NumGet(rcP, 8, "Int") / logW : 1
+        if (s < 0.5 || s > 6) {
+            return false
+        }
+        x := NumGet(org, 0, "Int")
+        y := NumGet(tr, 4, "Int") + Round(NumGet(item, 12, "Int") * s)
+        w := NumGet(rcP, 8, "Int")
+        h := NumGet(org, 4, "Int") + NumGet(rcP, 12, "Int") - y
+        if (w <= 0 || h <= 0) {
+            return false
+        }
+        return (x >= NumGet(wr, 0, "Int") - 2 && y >= NumGet(wr, 4, "Int") - 2
+            && x + w <= NumGet(wr, 8, "Int") + 2 && y + h <= NumGet(wr, 12, "Int") + 2)
+    } finally {
+        if ctx {
+            DllCall("SetThreadDpiAwarenessContext", "Ptr", ctx, "Ptr")
+        }
+    }
     return false
 }
 
@@ -1643,6 +1720,15 @@ PollHoverTooltip() {
     global ThemeRebuilding, ThemeReapplyPending, ColorDialogOpen
     if (busy || ThemeRebuilding || ThemeReapplyPending || ColorDialogOpen) {
         return
+    }
+    ; [fast-reopen] Settings is hidden in the tray (kept alive for an instant reopen): nothing to hover over, skip the 80 ms poll
+    global SettingsGui
+    if IsObject(SettingsGui) {
+        try {
+            if !DllCall("IsWindowVisible", "Ptr", SettingsGui.Hwnd, "Int") {
+                return
+            }
+        }
     }
     busy := true
     try {
@@ -1988,6 +2074,22 @@ FadeOutWindow(guiObj, ms := 110) {
     }
 }
 
+; [fast-reopen] The window's X button now behaves like Minimize: it hides the finished window to the tray (WindowChrome.ahk) instead of
+; destroying it, so the next open from the tray / hotkey just shows it again (no 2 s rebuild of every tab). Cancel and Esc still close
+; and discard everything as before; with the tray icon hidden the X also still closes normally.
+HideSettingsGuiToTray(*) {
+    global SettingsGui
+    if !IsObject(SettingsGui) {
+        return
+    }
+    try {
+        if ChromeMinimizeSettings() {
+            return
+        }
+    }
+    CloseSettingsGuiFaded()
+}
+
 CloseSettingsGuiFaded(*) {
     global SettingsGui
     static closing := false
@@ -2077,6 +2179,61 @@ ReflowForeignTabControls(g, knownHwnds, moveControls := true) {
 }
 
 ; GUI -> logic: builds the Settings window and every tab. Each tab has a "GUI -> logic" note saying which scripts\ file does the work.
+; [open-timing] Milliseconds since the settings window started opening (reset := true starts the clock). Only used in the debug log lines.
+SettingsBuildMs(reset := false) {
+    static t0 := 0
+    if reset {
+        t0 := A_TickCount
+        return 0
+    }
+    return A_TickCount - t0
+}
+
+; [dpi-crisp] The engine is not DPI aware per monitor. When Windows scaling is not 100% but the script still sees 96 DPI, Windows used to
+; stretch the finished window like a picture (blurry text). Building the Settings window with the thread in "unaware, GDI-scaled" mode
+; keeps the same layout and size but lets Windows draw the text at the real resolution. Needs Windows 10 1809+; on older versions the call
+; fails and nothing changes. Returns the previous mode (0 = nothing was changed).
+DpiSettingsBegin() {
+    global UI_Dpi_Crisp
+    if (!UI_Dpi_Crisp || A_ScreenDPI != 96) {
+        return 0
+    }
+    old := 0
+    try old := DllCall("SetThreadDpiAwarenessContext", "Ptr", -5, "Ptr")    ; DPI_AWARENESS_CONTEXT_UNAWARE_GDISCALED
+    return old
+}
+
+DpiThreadEnd(old) {
+    if old {
+        try DllCall("SetThreadDpiAwarenessContext", "Ptr", old, "Ptr")
+    }
+}
+
+; One line in the debug log: what scaling the script sees and what the Settings window really got (for tracing blur reports).
+DpiDiagLog(g, gdiApplied) {
+    try {
+        winDpi := DllCall("user32\GetDpiForWindow", "Ptr", g.Hwnd, "UInt")
+        awr := -1
+        try {
+            ctx := DllCall("user32\GetWindowDpiAwarenessContext", "Ptr", g.Hwnd, "Ptr")
+            awr := DllCall("user32\GetAwarenessFromDpiAwarenessContext", "Ptr", ctx, "Int")    ; 0 unaware, 1 system, 2 per-monitor
+        }
+        monDpi := 0
+        dpiX := 0
+        dpiY := 0
+        old := DllCall("SetThreadDpiAwarenessContext", "Ptr", -4, "Ptr")
+        try {
+            hMon := DllCall("MonitorFromWindow", "Ptr", g.Hwnd, "UInt", 2, "Ptr")
+            DllCall("shcore\GetDpiForMonitor", "Ptr", hMon, "Int", 0, "UInt*", &dpiX, "UInt*", &dpiY, "Int")
+            monDpi := dpiX
+        }
+        if old {
+            DllCall("SetThreadDpiAwarenessContext", "Ptr", old, "Ptr")
+        }
+        DebugLogEvent("DPI: script sees " A_ScreenDPI " | Settings window " winDpi " (awareness " awr ", GDI-scaled mode " (gdiApplied ? "on" : "off") ") | its monitor " monDpi, "DEBUG")
+    }
+}
+
 OpenSettingsGui(initialTab := 0) {
     static isOpeningSettingsGui := false
     if isOpeningSettingsGui {
@@ -2084,6 +2241,7 @@ OpenSettingsGui(initialTab := 0) {
     }
     isOpeningSettingsGui := true
     try ProcessSetPriority("Normal")    ; the engine idles at BelowNormal; building the window should not wait behind other apps
+    dpiPrevCtx := DpiSettingsBegin()    ; [dpi-crisp] the Settings window is built (and shown) in GDI-scaled mode, released in the finally below
     try {
         global APP_VERSION, ErrorLogPath
         global SettingsGui, SettingsTabsCtrl, SettingsTabDefaultBanner, SettingsTabTipMap, GroupTitleTips
@@ -2114,6 +2272,7 @@ OpenSettingsGui(initialTab := 0) {
                     SetStatusBannerText(GetDefaultBannerForTab(initialTab), true)
                 }
                 SettingsGui.Show()
+                RefreshPushButtonsSoon(SettingsGui)    ; [button-dark-fix] reopened from the tray: repaint the buttons so they never show the plain Windows look
                 SyncLiveHdrIndicators()
                 StartLiveStatusTimer()
                 SyncSettingsLiveRefreshTimer()
@@ -2122,6 +2281,8 @@ OpenSettingsGui(initialTab := 0) {
             }
         }
 
+        SettingsBuildMs(true)
+        DebugLogEvent("Settings build 0: opening (+0 ms)", "DEBUG")
         GroupTitleTips := []
         LiveStatusRefs := []
         LiveCountdownRedMap := Map()
@@ -2146,7 +2307,7 @@ OpenSettingsGui(initialTab := 0) {
 
        g := Gui("+DPIScale -MaximizeBox" ((UI_Smooth_Paint && !ThemeBackdropActive) ? " +E0x02000000" : ""), "OLED Engine")
         ApplyGuiTheme(g, UI_Dark_Mode)
-        DebugLogEvent("Settings build A: window created and themed", "DEBUG")
+        DebugLogEvent("Settings build A: window created and themed (+" SettingsBuildMs() " ms)", "DEBUG")
         g.MarginX := 16
         g.MarginY := 14
 
@@ -2249,6 +2410,7 @@ OpenSettingsGui(initialTab := 0) {
         ; --------------------------------------------------------------------------
         ; GUI -> logic: Monitor 1 tab (layout: BuildPrimaryMonitorTab in Monitors.ahk). Behaviour is in IdleEngine.ahk, DimLevels.ahk, MonitorOverlays.ahk, HdrControl.ahk, Wake.ahk (see GUI -> SCRIPT MAP)
         priCtl := BuildPrimaryMonitorTab(g, tabs, lay, priIdx, priHdrInfo, liveHdr)
+        DebugLogEvent("Settings tab built: Monitor 1 (+" SettingsBuildMs() " ms)", "DEBUG")
         chkPriAuto := priCtl.chkPriAuto
         ddlPriWake := priCtl.ddlPriWake
         chkPriWakeAll := priCtl.chkPriWakeAll
@@ -2273,12 +2435,14 @@ OpenSettingsGui(initialTab := 0) {
         extraMonTabCtrls := Map()
         for mIdx in extraIndices {
             extraMonTabCtrls[mIdx] := BuildExtraMonitorTab(g, tabs, extraTabMap[mIdx], mIdx, UI_Dark_Mode)
+            DebugLogEvent("Settings tab built: Extra monitor (+" SettingsBuildMs() " ms)", "DEBUG")
         }
 
         ; --------------------------------------------------------------------------
         ; TAB: OLED CARE   (layout: BuildOledCareTab in OledCare.ahk; the controls it returns are unpacked below)
         ; --------------------------------------------------------------------------
         careCtl := BuildOledCareTab(g, tabs, lay, careTabIdx, priIdx)
+        DebugLogEvent("Settings tab built: OLED Care (+" SettingsBuildMs() " ms)", "DEBUG")
         chkCareTbar := careCtl.chkCareTbar
         chkCursorHide := careCtl.chkCursorHide
         chkDeskHide := careCtl.chkDeskHide
@@ -2305,6 +2469,7 @@ OpenSettingsGui(initialTab := 0) {
         ; --------------------------------------------------------------------------
         ; GUI -> logic: General tab (layout: BuildGeneralTab in GeneralTab.ahk). AppLifecycle.ahk (start with Windows); lists: SettingsStore.ahk + WindowContext.ahk
         generalCtl := BuildGeneralTab(g, tabs, lay, iconsTabIdx)
+        DebugLogEvent("Settings tab built: General (+" SettingsBuildMs() " ms)", "DEBUG")
         chkDarkMode := generalCtl.chkDarkMode
         chkHideTray := generalCtl.chkHideTray
         chkShareNever := generalCtl.chkShareNever
@@ -2319,6 +2484,7 @@ OpenSettingsGui(initialTab := 0) {
         ; TAB: STATS   (layout: BuildStatsTab in OledCare.ahk; the controls it returns are unpacked below)
         ; --------------------------------------------------------------------------
         statsCtl := BuildStatsTab(g, tabs, lay, statsTabIdx, priInfo, monCount, extraIndices, extraSummary, extraTabMap)
+        DebugLogEvent("Settings tab built: Stats (+" SettingsBuildMs() " ms)", "DEBUG")
         chkDebugLog := statsCtl.chkDebugLog
         edtDbgLogPath := statsCtl.edtDbgLogPath
 
@@ -2326,6 +2492,7 @@ OpenSettingsGui(initialTab := 0) {
         ; TAB: HOTKEYS   (layout: BuildHotkeysTab in Hotkeys.ahk; the control it returns is unpacked below)
         ; --------------------------------------------------------------------------
         hotkeysCtl := BuildHotkeysTab(g, tabs, lay, hotkeysTabIdx, monCount, priIdx, presetsTabIdx, browserTabIdx, zonesTabIdx)
+        DebugLogEvent("Settings tab built: Hotkeys + Presets + Browser + Zones + Automation (+" SettingsBuildMs() " ms)", "DEBUG")
         hkControlsMap := hotkeysCtl.hkControlsMap
 
         ; --------------------------------------------------------------------------
@@ -2344,6 +2511,7 @@ OpenSettingsGui(initialTab := 0) {
 
         ; GUI -> logic: Help / About tab (layout: BuildAboutTab in AboutTab.ahk). Logging.ahk (error log button), Updater.ahk (update check)
         BuildAboutTab(g, tabs, lay, aboutTabIdx, tabH)
+        DebugLogEvent("Settings tab built: About (+" SettingsBuildMs() " ms)", "DEBUG")
 
         tabs.UseTab()
 
@@ -2446,14 +2614,15 @@ OpenSettingsGui(initialTab := 0) {
         btnApply.OnEvent("Click", (*) => collectAndApply(false))
         btnSave.OnEvent("Click", (*) => collectAndApply(true))
         btnQuit.OnEvent("Click", CloseSettingsGuiFaded)
-        g.OnEvent("Close", CloseSettingsGuiFaded)
+        g.OnEvent("Close", HideSettingsGuiToTray)
         g.OnEvent("Escape", CloseSettingsGuiFaded)
 
         SettingsGui := g
-        DebugLogEvent("Settings build B: all controls built, about to show", "DEBUG")
+        DebugLogEvent("Settings build B: all controls built, about to show (+" SettingsBuildMs() " ms)", "DEBUG")
         ; the window is shown BEFORE its live-update timers are armed, so none of them can fire in the middle of Show
         ShowWithFade(g, "AutoSize Center", 70)
         FitSettingsToScreen(g)
+        DpiDiagLog(g, dpiPrevCtx != 0)
         SetTimer(SyncLiveHdrIndicators, 3000)    ; [glide-smooth] was 1500: every run asks the display driver
         StartLiveStatusTimer()
         SetTimer(PollHoverTooltip, 80)
@@ -2464,6 +2633,7 @@ OpenSettingsGui(initialTab := 0) {
         try DebugLogEvent(Format("OpenSettingsGui error: {} ({}:{})", err.Message, err.File, err.Line), "ERROR")
         MsgBox(Format("OpenSettingsGui failed:`n{}`n{}:{}", err.Message, err.File, err.Line), "OLED Engine", "Icon!")
     } finally {
+        DpiThreadEnd(dpiPrevCtx)
         isOpeningSettingsGui := false
         try ProcessSetPriority("BelowNormal")
     }

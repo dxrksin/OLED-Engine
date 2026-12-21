@@ -579,7 +579,7 @@ BuildHotkeysTab(g, tabs, lay, hotkeysTabIdx, monCount, priIdx, presetsTabIdx, br
         AddUtilityHkCtrl(utilItem[1], hkU)
         utilY += 34
     }
-    txtUtilHint := g.AddText("x42 y" (utilY + 2) " w" lay.iw " +0x100", "Empty = default (Left Ctrl + Left Alt + S / C / H / R). Peek and Toggle All Monitors have no default: empty = off. Right Alt / AltGr is never used.")
+   txtUtilHint := g.AddText("x42 y" (utilY + 2) " w" lay.iw " +0x100", "Empty = default (Left Ctrl + Left Alt + S / C / H / R). Right Alt / AltGr is never used.`nPeek and Toggle All Monitors have no default (empty = off).")
     StyleControlTheme(txtUtilHint, UI_Dark_Mode, true)
     hkY += 28 + 6 * 34 + 40 + 8
 
@@ -594,14 +594,17 @@ BuildHotkeysTab(g, tabs, lay, hotkeysTabIdx, monCount, priIdx, presetsTabIdx, br
     ; GUI -> logic: Presets tab. Presets.ahk (the tab itself is BuildPresetsTab, in Presets.ahk)
     tabs.UseTab(presetsTabIdx)
     BuildPresetsTab(g, UI_Dark_Mode, presetsTabIdx)
+    DebugLogEvent("Settings tab built: Presets (+" SettingsBuildMs() " ms)", "DEBUG")
 
   ; GUI -> logic: Browser tab. BrowserDimmer.ahk and scripts\Zone Dimming.ahk (BuildBrowserTab, in BrowserDimmer.ahk)
   tabs.UseTab(browserTabIdx)
     BuildBrowserTab(g, UI_Dark_Mode, browserTabIdx, tabs)
+    DebugLogEvent("Settings tab built: Browser (+" SettingsBuildMs() " ms)", "DEBUG")
 
     ; GUI -> logic: Zones tab. scripts\PanelZones.ahk (PanelZones.BuildTab)
     tabs.UseTab(zonesTabIdx)
     PanelZones.BuildTab(g, UI_Dark_Mode)
+    DebugLogEvent("Settings tab built: Zones (+" SettingsBuildMs() " ms)", "DEBUG")
 
     preAutoHwnds := Map()
     for preAutoCtl in g {
@@ -609,6 +612,7 @@ BuildHotkeysTab(g, tabs, lay, hotkeysTabIdx, monCount, priIdx, presetsTabIdx, br
     }
     ; GUI -> logic: Automation tab. scripts\App Automation.ahk
     InitGameAutomation(g, tabs, "Automation")
+    DebugLogEvent("Settings tab built: Automation (+" SettingsBuildMs() " ms)", "DEBUG")
     ReflowForeignTabControls(g, preAutoHwnds, false)    ; only hides the stray admin note; the Automation tab places its own controls:
     try GaResizeAutomation(SettingsLayout.bw + 58, 0)
 

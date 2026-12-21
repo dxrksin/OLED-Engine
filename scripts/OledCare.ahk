@@ -287,6 +287,9 @@ TickOledCare() {
     wasPrimaryDimOrBlackoutStat := isPrimaryDimOrBlackoutNow
     ; Weekly report (scripts\UsageStats.ahk): memory only, no timer, no disk. 0 active / 1 idle dim / 2 manual dim / 3 manual blackout or screen off
     try UsageStats.Tick(MonitorGetPrimary(), (isManualBlackoutOn || primaryOff) ? 3 : (isManualPrimaryDimOn ? 2 : (isPrimaryDimOrBlackoutNow ? 1 : 0)), delta)
+    if !(isManualBlackoutOn || primaryOff) {    ; HDR vs SDR time: only while the screen is on
+        try UsageStats.TickHdr(MonitorGetPrimary(), delta)
+    }
 
     if isPrimaryDimOrBlackoutNow {
         primaryDimmedMs += delta
@@ -333,6 +336,9 @@ TickOledCare() {
             st.was := dimNow
             category := off ? 3 : (!dimNow ? 0 : (isManualExtraDimOn || manualExtraMonSet.Has(i) ? 2 : 1))
             try UsageStats.Tick(i, category, delta)
+            if !off {
+                try UsageStats.TickHdr(i, delta)
+            }
             if dimNow {
                 st.dim += delta
             } else {
@@ -1591,4 +1597,4 @@ ApplyWindowMonitorIcon(hwnd) {
         DllCall("SendMessage", "Ptr", hwnd, "UInt", 0x0080, "Ptr", 0, "Ptr", hMinimalMonitorIcon)
         DllCall("SendMessage", "Ptr", hwnd, "UInt", 0x0080, "Ptr", 1, "Ptr", hMinimalMonitorIcon)
     }
-}
+}

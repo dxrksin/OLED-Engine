@@ -71,6 +71,9 @@ InitGameAutomation(TargetGui, TabControl, TabName := "Automation") {
     if !DraftCfg.Has("GsyncEnabled") {
         DraftCfg["GsyncEnabled"] := false
     }
+    if !DraftCfg.Has("ForceClose") {
+        DraftCfg["ForceClose"] := false
+    }
 
     ; --- Master Enable, G-Sync Toggle & Live Status ---
     AutoUI["ChkEnabled"] := TargetGui.AddCheckbox("x28 y43 w206 h22 Checked" DraftCfg["Enabled"], "Enable Game Automation")
@@ -141,7 +144,7 @@ InitGameAutomation(TargetGui, TabControl, TabName := "Automation") {
     GaTip(AutoUI["EdtNipOn"], tipOn)
     GaTip(AutoUI["BtnGuide"], "Open a step-by-step guide on creating G-Sync OFF and G-Sync ON .nip profiles in NVIDIA Profile Inspector.")
 
-; --- Dual Lists: Trigger Games (Left) & Per-Game Close/Reopen Apps (Right) ---
+    ; --- Dual Lists: Trigger Games (Left) & Per-Game Close/Reopen Apps (Right) ---
     AutoUI["BoxGames"] := GaSectionBox(TargetGui, 28, 268, 244, 190, DraftCfg["GsyncEnabled"] ? "Trigger Games (G-Sync Off)" : "Trigger Games", dark)
     AutoUI["LbGames"]        := TargetGui.AddListBox("x40 y290 w220 h128 Sort +VScroll", DraftCfg["TriggerGames"])
     AutoUI["BtnPickGame"]    := TargetGui.AddButton("x40 y424 w60 h24", "Running")
@@ -157,12 +160,7 @@ InitGameAutomation(TargetGui, TabControl, TabName := "Automation") {
     AutoUI["BtnResetGames"].OnEvent("Click", (*) => ResetAllTriggerGames())
 
     AutoUI["BoxApps"] := GaSectionBox(TargetGui, 280, 268, 244, 190, "Close on Start / Reopen on Exit", dark)
-    AutoUI["LbApps"]        := TargetGui.AddListBox("x292 y290 w220 h104 Sort +VScroll", [])
-    force := TargetGui.AddCheckbox("x292 y400 w220 h20 Checked" DraftCfg["ForceClose"], "Force close remaining apps")
-    AutoUI["ChkForceClose"] := force
-    force.OnEvent("Click", OnToggleForceClose)
-    GaStyle(force, dark)
-    GaTip(force, "Off by default. Allow forced termination of apps and helpers that remain after a close request. Unsaved work may be lost.")
+    AutoUI["LbApps"]        := TargetGui.AddListBox("x292 y290 w220 h128 Sort +VScroll", [])
     AutoUI["BtnPickApp"]    := TargetGui.AddButton("x292 y424 w60 h24", "Running")
     AutoUI["BtnAddAppFile"] := TargetGui.AddButton("x358 y424 w42 h24", "Add")
     AutoUI["BtnRemApp"]     := TargetGui.AddButton("x406 y424 w56 h24", "Remove")
@@ -185,7 +183,7 @@ InitGameAutomation(TargetGui, TabControl, TabName := "Automation") {
     GaTip(AutoUI["BtnResetApps"], "Clear all apps in the Close on Start / Reopen on Exit list for the selected game. Click Apply in OLED Engine to save.")
 
     ; --- Exit Grace Delay & Manual Test Buttons ---
-    AutoUI["BoxTiming"] := GaSectionBox(TargetGui, 28, 468, 496, 58, "Timing && Manual Test", dark)
+    AutoUI["BoxTiming"] := GaSectionBox(TargetGui, 28, 468, 496, 82, "Timing && Manual Test", dark)
     AutoUI["LblDelay"] := TargetGui.AddText("x42 y493 w128 h20 +0x100 -Wrap", "Switch Delay (s)")
     AutoUI["EdtDelay"] := TargetGui.AddEdit("x174 y489 w52 h24 Number")
     AutoUI["UdDelay"]  := TargetGui.AddUpDown("Range0-300", DraftCfg["ExitDelaySec"])
@@ -197,13 +195,20 @@ InitGameAutomation(TargetGui, TabControl, TabName := "Automation") {
     AutoUI["BtnTestOn"] := TargetGui.AddButton("x386 y489 w124 h24", "Test Restore")
     AutoUI["BtnTestOn"].OnEvent("Click", (*) => ExitGameMode(true))
 
+    ; Second row of the Timing box, right under Switch Delay
+    force := TargetGui.AddCheckbox("x42 y517 w206 h20 Checked" DraftCfg["ForceClose"], "Force close apps")
+    AutoUI["ChkForceClose"] := force
+    force.OnEvent("Click", OnToggleForceClose)
+    GaStyle(force, dark)
+    GaTip(force, "Off by default. Allow forced termination of apps and helpers that remain after a close request. Unsaved work may be lost.")
+
     for c in [AutoUI["LblDelay"], AutoUI["EdtDelay"], AutoUI["BtnTestOff"], AutoUI["BtnTestOn"]] {
         GaStyle(c, dark)
     }
 
     ; Small hint along the very bottom (only when not running as Administrator)
     if (!A_IsAdmin) {
-        AutoUI["TxtAdminWarn"] := TargetGui.AddText("x28 y532 w496 h18 +0x100 -Wrap", "Tip: for G-Sync switching to work reliably, run OLED Engine as administrator.")
+        AutoUI["TxtAdminWarn"] := TargetGui.AddText("x28 y556 w496 h18 +0x100 -Wrap", "Tip: for G-Sync switching to work reliably, run OLED Engine as administrator.")
         GaStyle(AutoUI["TxtAdminWarn"], dark, true)
     }
     GaTip(AutoUI["EdtDelay"], "Seconds to wait before switching: after a trigger game opens (G-Sync OFF) and after it closes (G-Sync ON). The badge shows a countdown.")
@@ -218,7 +223,7 @@ InitGameAutomation(TargetGui, TabControl, TabName := "Automation") {
         AutoUI["TxtGuideHint"], AutoUI["BtnGuide"]
     ]
 
- AutoUI["LinkedControls"] := [
+    AutoUI["LinkedControls"] := [
         AutoUI["ChkGsync"],
         AutoUI["ChkForceClose"],
         AutoUI["LbGames"], AutoUI["BtnPickGame"], AutoUI["BtnAddGameFile"], AutoUI["BtnRemGame"], AutoUI["BtnResetGames"],
@@ -248,7 +253,7 @@ ApplyAutomationChanges() {
 
     AutoCfg := Map(
         "Enabled", DraftCfg["Enabled"],
-        "ForceClose", DraftCfg["ForceClose"],
+        "ForceClose", DraftCfg.Has("ForceClose") ? DraftCfg["ForceClose"] : false,
         "GsyncEnabled", DraftCfg.Has("GsyncEnabled") ? DraftCfg["GsyncEnabled"] : true,
         "ExitDelaySec", DraftCfg["ExitDelaySec"],
         "NpiExe", DraftCfg["NpiExe"],
@@ -286,7 +291,7 @@ SyncDraftFromConfig() {
     global AutoCfg, DraftCfg, HasPendingChanges
     DraftCfg := Map(
         "Enabled", AutoCfg["Enabled"],
-        "ForceClose", AutoCfg["ForceClose"],
+        "ForceClose", AutoCfg.Has("ForceClose") ? AutoCfg["ForceClose"] : false,
         "GsyncEnabled", AutoCfg.Has("GsyncEnabled") ? AutoCfg["GsyncEnabled"] : true,
         "ExitDelaySec", AutoCfg["ExitDelaySec"],
         "NpiExe", AutoCfg["NpiExe"],
@@ -373,10 +378,6 @@ GetSelectedTriggerGame() {
 }
 
 GetSelectedOrActiveGameLabel() {
-    global ActiveTriggerGame
-    if (ActiveTriggerGame != "") {
-        return ActiveTriggerGame
-    }
     sel := GetSelectedTriggerGame()
     return (sel != "") ? sel : "Manual Test"
 }
@@ -434,14 +435,16 @@ GaResizeAutomation(guiW, guiH) {
 
     contentW := Max(496, guiW - 58)
     rightEdge := 28 + contentW
-    timingY := Max(468, guiH - 132)
+    timingY := Max(468, guiH - 156)
     listBoxH := Max(190, timingY - 278)
     listH := listBoxH - 62
     listBtnY := 268 + listBoxH - 34
+    ; Both list boxes get exactly the same width. If the width left over for the gap is odd, the gap grows by one pixel (never one box),
+    ; and the right box is anchored to the right edge, so the pair always spans the full content width and is centred.
     colW := Floor((contentW - 8) / 2)
-    rightColX := 28 + colW + 8
+    rightColX := rightEdge - colW
 
-   try {
+    try {
         statusW := Max(120, rightEdge - 242 - 116)
         AutoUI["TxtStatus"].Move(242, 44, statusW)
         if AutoUI.Has("PicBadge") {
@@ -455,7 +458,7 @@ GaResizeAutomation(guiW, guiH) {
         }
         GaPlaceStatusIcon()
         if AutoUI.Has("TxtAdminWarn") {
-            AutoUI["TxtAdminWarn"].Move(28, timingY + 68, contentW)
+            AutoUI["TxtAdminWarn"].Move(28, timingY + 92, contentW)
         }
 
         AutoUI["BoxNpi"].Move(,, contentW)
@@ -488,8 +491,7 @@ GaResizeAutomation(guiW, guiH) {
 
         rightBtnX := rightColX + 12
         AutoUI["BoxApps"].Move(rightColX,, colW, listBoxH)
-        AutoUI["LbApps"].Move(rightBtnX,, innerW, listH - 24)
-        AutoUI["ChkForceClose"].Move(rightBtnX, listBtnY - 24, innerW)
+        AutoUI["LbApps"].Move(rightBtnX,, innerW, listH)
         AutoUI["BtnPickApp"].Move(rightBtnX, listBtnY, pickW)
         AutoUI["BtnAddAppFile"].Move(rightBtnX + pickW + btnGap, listBtnY, addW)
         AutoUI["BtnRemApp"].Move(rightBtnX + pickW + addW + btnGap * 2, listBtnY, remW)
@@ -501,6 +503,7 @@ GaResizeAutomation(guiW, guiH) {
         AutoUI["UdDelay"].Move(, timingY + 21)
         AutoUI["BtnTestOn"].Move(rightEdge - 138, timingY + 21)
         AutoUI["BtnTestOff"].Move(rightEdge - 270, timingY + 21)
+        AutoUI["ChkForceClose"].Move(42, timingY + 49, 206)
     }
 }
 
@@ -653,7 +656,7 @@ GetGsyncControlStatusText() {
         gsyncAutoOn := (IsSet(AutoCfg) && IsObject(AutoCfg) && AutoCfg.Has("GsyncEnabled")) ? !!AutoCfg["GsyncEnabled"] : true
     }
     if (IsGameModeActive && ActiveTriggerGame != "") {
-        return "Game Mode: " ((StrLen(ActiveTriggerGame) > 28) ? SubStr(ActiveTriggerGame, 1, 25) "" : ActiveTriggerGame)
+        return "Game Mode: " ((StrLen(ActiveTriggerGame) > 28) ? SubStr(ActiveTriggerGame, 1, 25) "..." : ActiveTriggerGame)
     }
     return gsyncAutoOn ? "G-Sync Control: On" : "G-Sync Control: Off"
 }
@@ -666,12 +669,12 @@ GaFailText() {
     global GsyncApplyFailed, GsyncFailReason, GaReopenNote, GaReopenNoteUntil
     if !GsyncApplyFailed {
         if (GaReopenNote != "" && A_TickCount < GaReopenNoteUntil) {
-            return (StrLen(GaReopenNote) > 44) ? SubStr(GaReopenNote, 1, 41) "" : GaReopenNote
+            return (StrLen(GaReopenNote) > 44) ? SubStr(GaReopenNote, 1, 41) "..." : GaReopenNote
         }
         return ""
     }
     r := (GsyncFailReason != "") ? GsyncFailReason : "see Debug Log"
-    return "Why: " ((StrLen(r) > 40) ? SubStr(r, 1, 37) "" : r)
+    return "Why: " ((StrLen(r) > 40) ? SubStr(r, 1, 37) "..." : r)
 }
 
 GetCountdownStatusText() {
@@ -786,7 +789,7 @@ CheckGameAutomationCore() {
             PendingTriggerName := ""
             ActionDeadline := 0
         }
-                if (!IsGameModeActive) {
+        if (!IsGameModeActive) {
             startDelay := Max(0, Integer(AutoCfg.Has("ExitDelaySec") ? AutoCfg["ExitDelaySec"] : 0))
             if (startDelay <= 0) {
                 EnterGameMode(false, activeGame)
@@ -832,7 +835,7 @@ CheckGameAutomationCore() {
         RefreshStatusLabels()
         if (act = "OFF") {
             EnterGameMode(false, trig != "" ? trig : "Trigger Game")
-              } else {
+        } else {
             ExitGameMode(IsManualTestMode)
         }
         return
@@ -841,7 +844,7 @@ CheckGameAutomationCore() {
     if (IsGameModeActive) {
         delaySec := Max(0, Integer(AutoCfg.Has("ExitDelaySec") ? AutoCfg["ExitDelaySec"] : 0))
         if IsManualTestMode {
-            delaySec := Max(delaySec, 5)
+            delaySec := Max(delaySec, 5)    ; manual test with no trigger game running reverts on its own after at least 5 s
         }
         if (delaySec <= 0) {
             ExitGameMode(false)
@@ -867,10 +870,18 @@ EnterGameMode(isManual := false, triggerName := "Manual Test") {
     IsManualTestMode := isManual
     ActiveTriggerGame := triggerName
 
-    try SuspendAppsForGame(triggerName, cfg)
+    try {
+        SuspendAppsForGame(triggerName, cfg)
+    } catch as err {
+        GaLog("SuspendAppsForGame error: " err.Message " (line " err.Line ")")
+    }
     gsyncOn := cfg.Has("GsyncEnabled") ? !!cfg["GsyncEnabled"] : true
     if (gsyncOn) {
-        try ApplyNipProfile(cfg["NipOff"], "OFF", cfg)
+        try {
+            ApplyNipProfile(cfg["NipOff"], "OFF", cfg)
+        } catch as err {
+            GaLog("ApplyNipProfile OFF error: " err.Message)
+        }
     }
     RefreshStatusLabels()
     GaLog("Game Automation active (" triggerName ")" (gsyncOn ? " - G-Sync OFF" : " - Apps Only"))
@@ -888,9 +899,17 @@ ExitGameMode(isManual := false) {
 
     gsyncOn := cfg.Has("GsyncEnabled") ? !!cfg["GsyncEnabled"] : true
     if (gsyncOn) {
-        try ApplyNipProfile(cfg["NipOn"], "ON", cfg)
+        try {
+            ApplyNipProfile(cfg["NipOn"], "ON", cfg)
+        } catch as err {
+            GaLog("ApplyNipProfile ON error: " err.Message)
+        }
     }
-    try ResumeSuspendedApps()
+    try {
+        ResumeSuspendedApps()
+    } catch as err {
+        GaLog("ResumeSuspendedApps error: " err.Message " (line " err.Line ")")
+    }
     RefreshStatusLabels()
     GaLog("Game Automation restored" (gsyncOn ? " - G-Sync ON" : " - Apps Reopened"))
 }
@@ -1093,6 +1112,30 @@ DismissNvpiImportPopup() {
         }
     }
     return found
+}
+
+; Posts WM_CLOSE to one window. True only when Windows accepted the message (PostMessageW returned non-zero); false for a window
+; that is gone or that refuses it (e.g. an elevated window while this program is not elevated). Never throws.
+GaPostClose(hwnd) {
+    try return !!DllCall("PostMessageW", "Ptr", hwnd, "UInt", 0x0010, "UPtr", 0, "Ptr", 0, "Int")
+    return false
+}
+
+; True for a hidden window that is worth sending WM_CLOSE to when an app has no visible window (tray-only apps):
+; a top-level window nobody owns, with a title, that is not an input-method (IME) helper. Everything else (IME / text-services
+; windows, owned pop-ups, untitled helper windows) is left alone so it cannot be mistaken for the app's main window.
+GaIsHiddenCloseCandidate(hwnd) {
+    try {
+        if DllCall("GetWindow", "Ptr", hwnd, "UInt", 4, "Ptr") {    ; GW_OWNER
+            return false
+        }
+        cls := WinGetClass("ahk_id " hwnd)
+        if (cls = "IME" || cls = "MSCTFIME UI" || cls = "tooltips_class32") {
+            return false
+        }
+        return (WinGetTitle("ahk_id " hwnd) != "")
+    }
+    return false
 }
 
 IsProtectedProcess(name) {
@@ -1340,15 +1383,18 @@ SuspendAppsForGame(gameExe, cfgOverride := 0) {
 
 SuspendAppsCore(gameExe, cfgOverride := 0) {
     global ClosedAppsMap, AutoCfg
-
     cfg := IsObject(cfgOverride) ? cfgOverride : AutoCfg
+    forceClose := cfg.Has("ForceClose") && cfg["ForceClose"]
+
     appsToClose := GetAppsForGame(gameExe, cfg)
+    ; Keep the original launch records for apps shared by consecutive games; anything else still closed comes back now.
     keep := Map()
     for exe in appsToClose {
         keep[StrLower(Trim(exe))] := true
     }
     ResumeSuspendedApps(keep)
     if (appsToClose.Length = 0) {
+        GaLog("SuspendAppsCore: no apps configured to close for '" gameExe "'")
         return
     }
 
@@ -1359,7 +1405,11 @@ SuspendAppsCore(gameExe, cfgOverride := 0) {
             continue
         }
         targetLow := StrLower(cleanExe)
-        if ClosedAppsMap.Has(targetLow) {
+        ; An app that is still closed from an earlier game keeps its original launch record and is skipped. One that is running
+        ; again (save prompt left open, relaunched by hand, test run repeated with another option) is closed again.
+        hadRecord := ClosedAppsMap.Has(targetLow)
+        if (hadRecord && !ProcessExist(cleanExe)) {
+            GaLog("Already closed from earlier game (keeping record): " cleanExe)
             continue
         }
         if IsProtectedProcess(targetLow) {
@@ -1377,7 +1427,8 @@ SuspendAppsCore(gameExe, cfgOverride := 0) {
             }
         }
 
-        if !seedPids.Count {
+        if (seedPids.Count = 0) {
+            GaLog("Not running (nothing to close): " cleanExe)
             continue
         }
 
@@ -1436,10 +1487,24 @@ SuspendAppsCore(gameExe, cfgOverride := 0) {
             GaLog("WMI command-line read failed for " cleanExe ": " err.Message)
         }
 
+        ; Windows 11 Store apps can block direct FileExist inside WindowsApps; fall back to the per-user execution alias
+        if (InStr(StrLower(launchPath), "\windowsapps\") && !FileExist(launchPath)) {
+            aliasPath := EnvGet("LocalAppData") "\Microsoft\WindowsApps\" cleanExe
+            if FileExist(aliasPath) {
+                launchPath := aliasPath
+                launchDir := ""
+                launchArgs := ""    ; the captured arguments belong to the package process, not the alias (ResumeSuspendedApps would otherwise pass them on)
+            }
+        }
+        ; Only close an app that can be started again from a known local path (checked after the WMI lookup above, which also
+        ; finds the path of elevated apps). Everything the reopen needs is recorded below BEFORE any process is closed.
         if (!IsLocalPath(launchPath) || !FileExist(launchPath)) {
-            GaLog("Skipping close without a usable launch path: " cleanExe)
+            GaLog("Not closing " cleanExe ": no usable local launch path was found (got '" launchPath "')")
             continue
         }
+        ; [reopen-fix] remember whether the app ran as administrator: such an app (e.g. HyperHDR) must come back the same way. Started through
+        ; Explorer (normal rights) it shows a UAC prompt, and when that is not answered it simply never starts.
+        wasElevated := (order.Length > 0) ? GaIsProcessElevated(order[1]) : false
 
         ; Build protected PID set BEFORE seeding/expanding/closing so protected processes and trigger games
         ; (and their children/helpers) can never be closed or traversed transitively.
@@ -1466,23 +1531,64 @@ SuspendAppsCore(gameExe, cfgOverride := 0) {
         }
 
         if !killPids.Count {
+            GaLog("Not closing " cleanExe ": protected process or listed in Trigger Games")
             continue
         }
-        wasElevated := GaIsProcessElevated(order[1])
+        ; Normal close first: signal every visible window without blocking on a save prompt.
+        ; Fall back to hidden windows only if no visible window exists (e.g. tray-only apps).
+        ; closeRequested is only set when Windows really accepted the message (GaPostClose): an elevated window that refuses it
+        ; (access denied) does not count, and is reported in the log as "blocked".
         closeRequested := false
-        for pid in killPids {
-            if WinExist("ahk_pid " pid) {
-                try {
-                    WinClose("ahk_pid " pid)
-                    closeRequested := true
+        closeBlocked := 0
+        prevDHW := A_DetectHiddenWindows
+        try {
+            DetectHiddenWindows(false)
+            for pid, _ in killPids {
+                for hwnd in WinGetList("ahk_pid " pid) {
+                    if GaPostClose(hwnd) {
+                        closeRequested := true
+                    } else {
+                        closeBlocked += 1
+                    }
                 }
             }
+            if !closeRequested {
+                ; Tray-only app: only its real hidden top-level windows get WM_CLOSE (not IME / helper / owned windows)
+                DetectHiddenWindows(true)
+                for pid, _ in killPids {
+                    for hwnd in WinGetList("ahk_pid " pid) {
+                        if !GaIsHiddenCloseCandidate(hwnd) {
+                            continue
+                        }
+                        if GaPostClose(hwnd) {
+                            closeRequested := true
+                        } else {
+                            closeBlocked += 1
+                        }
+                    }
+                }
+            }
+        } catch as err {
+            GaLog("WM_CLOSE pass failed for " cleanExe ": " err.Message)    ; do not abort the other apps; DetectHiddenWindows is restored below either way
+        } finally {
+            DetectHiddenWindows(prevDHW)
         }
-        if (closeRequested || cfg["ForceClose"]) {
-            ClosedAppsMap[targetLow] := {exe: cleanExe, path: launchPath, args: launchArgs, workDir: launchDir, elev: wasElevated}
+        if closeRequested {
+            GaLog("Sent WM_CLOSE to " cleanExe " (" killPids.Count " PID(s), force=" (forceClose ? 1 : 0) (closeBlocked ? ", blocked=" closeBlocked : "") ")")
+        } else {
+            GaLog("No window accepted WM_CLOSE on " cleanExe " (" killPids.Count " PID(s), force=" (forceClose ? 1 : 0) (closeBlocked ? ", blocked=" closeBlocked : "") ")")
         }
-        ; A save prompt may still be open. Only escalate with explicit consent.
-        if !cfg["ForceClose"] {
+        if ((closeRequested || forceClose) && !hadRecord) {
+            ClosedAppsMap[targetLow] := {
+                exe: cleanExe,
+                path: launchPath,
+                args: launchArgs,
+                workDir: launchDir,
+                elev: wasElevated
+            }
+        }
+        ; A save prompt may still be open. Only escalate with explicit consent ("Force close remaining apps").
+        if !forceClose {
             continue
         }
 
@@ -1513,16 +1619,71 @@ SuspendAppsCore(gameExe, cfgOverride := 0) {
         ; Force-terminate all remaining seed + linked processes
         for pid, _ in killPids {
             if ProcessExist(pid) {
-                try ProcessClose(pid)
+                try {
+                    ProcessClose(pid)
+                } catch as err {
+                    GaLog("ProcessClose failed for " cleanExe " (PID " pid "): " err.Message)
+                }
             }
         }
         Sleep(100)
         for pid, _ in killPids {
             if ProcessExist(pid) {
-                try RunWait('"' A_WinDir '\System32\taskkill.exe" /F /PID ' Integer(pid), , "Hide")
+                try {
+                    tkCode := RunWait('"' A_WinDir '\System32\taskkill.exe" /F /PID ' Integer(pid), , "Hide")
+                    if (tkCode != 0) {
+                        GaLog("taskkill failed for " cleanExe " (PID " pid ", exit=" tkCode ")")
+                    }
+                } catch as err {
+                    GaLog("taskkill error for " cleanExe " (PID " pid "): " err.Message)
+                }
             }
         }
+        stillAlive := false
+        for pid, _ in killPids {
+            if ProcessExist(pid) {
+                stillAlive := true
+                GaLog("Still running after force close: " cleanExe " (PID " pid ")")
+            }
+        }
+        if !stillAlive {
+            GaLog("Force-closed " cleanExe " (" killPids.Count " process(es))")
+        }
     }
+}
+
+; keep: map of lower-case exe names that stay closed (apps the next game also closes); everything else is reopened.
+; A record is dropped only once the app runs again, so an app that failed to start is retried at the next exit / start-up.
+; True when the path is a raw Store package path (...\WindowsApps\<package>\...), not the per-user execution alias folder.
+GaIsRawPackagePath(path) {
+    low := StrLower(path)
+    if !InStr(low, "\windowsapps\") {
+        return false
+    }
+    aliasDir := StrLower(EnvGet("LocalAppData") "\Microsoft\WindowsApps\")
+    return (SubStr(low, 1, StrLen(aliasDir)) != aliasDir)
+}
+
+; The per-user execution alias of a Store app (...\Microsoft\WindowsApps\<exe>) when it exists and differs from the recorded
+; path; "" when the path is not a raw package path, the app has no alias, or the path already is the alias.
+GaStoreAliasFor(exe, path) {
+    if !GaIsRawPackagePath(path) {
+        return ""
+    }
+    aliasPath := EnvGet("LocalAppData") "\Microsoft\WindowsApps\" exe
+    return FileExist(aliasPath) ? aliasPath : ""
+}
+
+; Waits up to ms for the process to exist. Returns true when it is running.
+GaWaitForProcess(exe, ms) {
+    deadline := A_TickCount + ms
+    while (A_TickCount < deadline) {
+        if ProcessExist(exe) {
+            return true
+        }
+        Sleep(150)
+    }
+    return !!ProcessExist(exe)
 }
 
 ResumeSuspendedApps(keep := "") {
@@ -1531,18 +1692,23 @@ ResumeSuspendedApps(keep := "") {
         GaClosedAppsLoad()
     }
     if (ClosedAppsMap.Count = 0) {
+        if !IsObject(keep) {
+            GaLog("Restore: no closed apps recorded to reopen")
+        }
         return
     }
     started := 0
     names := ""
     failed := ""
+    tried := 0
     for exeName, info in ClosedAppsMap.Clone() {
         if (IsObject(keep) && keep.Has(exeName)) {
             continue
         }
+        tried += 1
         if ProcessExist(info.exe) {
-            ClosedAppsMap.Delete(exeName)
             GaLog("Skipped reopen (already running): " info.exe)
+            ClosedAppsMap.Delete(exeName)
             continue
         }
         ; Only the exact path recorded before closing is reopened, never a bare exe name
@@ -1564,30 +1730,44 @@ ResumeSuspendedApps(keep := "") {
             if !launched {
                 launched := RunAsDesktopUser(info.path, args, dir)
             }
-            if (!launched && args = "") {    ; second way: let Explorer open the exe (starts it with normal rights as well)
+            ; Store apps: a raw package path (...\WindowsApps\<package>\app.exe) cannot be started by Explorer and its captured arguments
+            ; belong to the package, so the per-user execution alias is the fallback and it is started WITHOUT those arguments.
+            ; If the recorded path already is the alias, there is nothing different to retry.
+            aliasPath := GaStoreAliasFor(info.exe, info.path)
+            triedAlias := false
+            if (!launched && aliasPath != "") {
+                triedAlias := true
+                GaLog("Retrying Store app reopen via alias: " aliasPath)
+                launched := RunAsDesktopUser(aliasPath, "", "")
+            }
+            ; second way: let Explorer open the exe (starts it with normal rights as well). Never hand it a raw WindowsApps path.
+            explorerTarget := GaIsRawPackagePath(info.path) ? aliasPath : info.path
+            if (!launched && explorerTarget != "" && (args = "" || GaIsRawPackagePath(info.path))) {
                 try {
-                    Run('explorer.exe "' info.path '"')
+                    Run('explorer.exe "' explorerTarget '"')
                     launched := true
                 } catch as err {
                     GaLog("Explorer fallback failed for " info.exe ": " err.Message)
                 }
             }
 
-            ; Wait briefly to verify the process actually started instead of trusting ShellExecute blindly
+            ; Wait briefly to verify the process actually started instead of trusting ShellExecute blindly.
+            ; When an alias retry is still to come, the first wait is shorter so a silent double failure blocks ~3 s at most (was ~5 s).
             alive := false
+            canRetryAlias := (!triedAlias && aliasPath != "")
             if launched {
-                deadline := A_TickCount + 2500
-                while (A_TickCount < deadline) {
-                    if ProcessExist(info.exe) {
-                        alive := true
-                        break
-                    }
-                    Sleep(150)
+                alive := GaWaitForProcess(info.exe, canRetryAlias ? 1500 : 2500)
+            }
+            if (!alive && canRetryAlias) {
+                GaLog("Store app did not start from WindowsApps path; retrying via alias: " aliasPath)
+                if RunAsDesktopUser(aliasPath, "", "") {
+                    alive := GaWaitForProcess(info.exe, 1500)
                 }
             }
             if alive {
                 started += 1
                 names .= (names != "" ? ", " : "") RegExReplace(info.exe, "i)\.exe$")
+                ClosedAppsMap.Delete(exeName)
             } else {
                 GaLog("Reopen NOT confirmed for " info.exe " (dispatched=" (launched ? 1 : 0) ", args=" args ")")
                 failed .= (failed != "" ? ", " : "") RegExReplace(info.exe, "i)\.exe$") " (did not start)"
@@ -1596,10 +1776,12 @@ ResumeSuspendedApps(keep := "") {
             GaLog("Not reopened (no usable path recorded): " info.exe " | path=" info.path)
             failed .= (failed != "" ? ", " : "") RegExReplace(info.exe, "i)\.exe$") " (path unknown)"
         }
-        ClosedAppsMap.Delete(exeName)
         Sleep(150)
     }
-    GaClosedAppsSave()
+    GaClosedAppsSave()    ; rewrites the saved list with whatever is still closed (removes it when nothing is)
+    if (tried = 0) {
+        return    ; nothing was attempted: leave a recent failure note as it is
+    }
     ; Only surface failures on the third status line; log normal reopens quietly
     if (failed != "") {
         GaReopenNote := "Not reopened: " failed
@@ -1695,7 +1877,7 @@ OpenProcessPicker(targetKey, customCallback := 0) {
         "LastKey", ""
     )
 
-   OnMessage(0x200, OnPickerMouseMove) ; WM_MOUSEMOVE
+    OnMessage(0x200, OnPickerMouseMove) ; WM_MOUSEMOVE
 
     closePicker := (*) => (
         OnMessage(0x200, OnPickerMouseMove, 0),
@@ -2089,7 +2271,7 @@ LoadAutomationConfig() {
     ; [persist-fix] These used to be forced to 0 / empty on every start, so "Enable Game Automation", "Enable G-Sync Automation",
     ; the trigger games and the per-game app lists all reset after every reload. They are now read back from the ini.
     AutoCfg["Enabled"]      := (IniRead(AutoIniPath, "General", "Enabled", "0") = "1") ? 1 : 0
-    AutoCfg["ForceClose"] := IniRead(AutoIniPath, "General", "ForceClose", "0") = "1"
+    AutoCfg["ForceClose"]   := IniRead(AutoIniPath, "General", "ForceClose", "0") = "1"
     AutoCfg["GsyncEnabled"] := (IniRead(AutoIniPath, "General", "GsyncEnabled", "0") = "1") ? 1 : 0
     exitDelay := IniRead(AutoIniPath, "General", "ExitDelaySec", "6")
     AutoCfg["ExitDelaySec"] := IsInteger(exitDelay) ? Max(0, Integer(exitDelay)) : 6
@@ -2126,7 +2308,7 @@ SaveAutomationConfig() {
     global AutoCfg, AutoIniPath, LastAppliedGsyncState, GsyncStateKnown
     try IniDelete(AutoIniPath, "Trust")    ; pressing Apply = "yes, trust the NVPI file as it is now" (re-pinned on its next elevated use)
     IniWrite(AutoCfg["Enabled"], AutoIniPath, "General", "Enabled")
-    IniWrite(AutoCfg["ForceClose"], AutoIniPath, "General", "ForceClose")
+    IniWrite(AutoCfg.Has("ForceClose") && AutoCfg["ForceClose"] ? 1 : 0, AutoIniPath, "General", "ForceClose")
     IniWrite(AutoCfg.Has("GsyncEnabled") ? (AutoCfg["GsyncEnabled"] ? 1 : 0) : 1, AutoIniPath, "General", "GsyncEnabled")
     IniWrite(AutoCfg["ExitDelaySec"], AutoIniPath, "General", "ExitDelaySec")
     IniWrite(AutoCfg["NpiExe"], AutoIniPath, "Paths", "NpiExe")
@@ -2135,7 +2317,7 @@ SaveAutomationConfig() {
     if GsyncStateKnown {
         IniWrite(LastAppliedGsyncState, AutoIniPath, "State", "LastGsyncState")
     }
-   IniWrite(GaJoinArray(AutoCfg["TriggerGames"], "|"), AutoIniPath, "Lists", "TriggerGames")
+    IniWrite(GaJoinArray(AutoCfg["TriggerGames"], "|"), AutoIniPath, "Lists", "TriggerGames")
     try IniDelete(AutoIniPath, "GameApps")
 
     for gameExe in AutoCfg["TriggerGames"] {
@@ -2248,8 +2430,8 @@ GaGetGameIcon(exeName) {
     }
     if !hIcon {
         try {
-        fn := %("GetExeIconHandle")%    ; the engine's own icon cache (OLED_Engine.ahk), shared with Live Status
-        hIcon := fn(path)
+            fn := %("GetExeIconHandle")%    ; the engine's own icon cache (OLED_Engine.ahk), shared with Live Status
+            hIcon := fn(path)
         }
     }
     if !hIcon {    ; standalone run, or the engine helper is not available
@@ -2429,7 +2611,7 @@ GaGsyncBadgeBitmap(state, bgRgb) {
             return 0
         }
     }
-       if InStr(state, "|") {
+    if InStr(state, "|") {
         parts := StrSplit(state, "|")
         fillCol := 0xFFFBBF24, txtCol := 0xFF1A1405, label := parts[1] " in " parts[2] "s"
     } else if (state = "ON") {

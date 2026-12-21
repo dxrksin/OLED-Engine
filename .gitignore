@@ -1,4 +1,4 @@
-# Personal settings and build output - never upload these
+﻿# Personal settings and build output - never upload these
 *.exe
 release/
 config/

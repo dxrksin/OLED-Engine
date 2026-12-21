@@ -498,6 +498,11 @@ class TaskbarDimming {
             }
             clear := !this.NoHoverUndim && (activeHover || (now < st.clearUntil))
             fullscreen := this.IsFullscreenOnMonitor(fg, fgCls, st)
+            if (!fullscreen && !slidAway) {
+                ; [fullscreen-unfocused] A fullscreen video / game on THIS monitor stays fullscreen when focus moves to another monitor
+                ; (the focused window is then elsewhere), so the bar must stay un-dimmed and the Darken layer hidden.
+                fullscreen := this.IsCoveredByFullscreen(hwnd, st, il, it, iw, ih, now)
+            }
 
             ; --- target dim amount and fade (st.cur = opacity currently taken away, 0 .. full) ---
             dt := Max(1, now - st.lastTick)
@@ -690,6 +695,79 @@ class TaskbarDimming {
         ml := st.mon[1], mt := st.mon[2], mr := st.mon[3], mb := st.mon[4]
         return (x <= ml + 1 && y <= mt + 1 && x + w >= mr - 1 && y + h >= mb - 1
             && x + w <= mr + 24 && y + h <= mb + 24)     ; spans THIS monitor, not a window stretched over several
+    }
+
+    ; [fullscreen-unfocused] True when a fullscreen window sits on this monitor, whichever window has focus. Windows often puts the real
+    ; taskbar back on top of an unfocused fullscreen video, so the taskbar's own z-order position is ignored: the z-order is walked from
+    ; the top, skipping the taskbars, our own overlays, click-through layers and hidden / cloaked / minimised windows, and the first window
+    ; that fills most of this monitor decides (a fullscreen window = covered; a maximised one that leaves the taskbar area = not covered,
+    ; so a fullscreen window buried behind it does not count). Checked at most every 250 ms per taskbar.
+    static IsCoveredByFullscreen(tbHwnd, st, il, it, iw, ih, now) {
+        if (st.HasProp("fsTick") && (now - st.fsTick) < 250) {
+            return st.fsVal
+        }
+        res := false
+        who := ""
+        try {
+            ovs := Map()
+            for , s2 in this.States {
+                if s2.ovHwnd {
+                    ovs[s2.ovHwnd] := true
+                }
+            }
+            ml := st.mon[1], mt := st.mon[2], mr := st.mon[3], mb := st.mon[4]
+            monArea := Max(1, (mr - ml) * (mb - mt))
+            rc := Buffer(16, 0)
+            w := DllCall("GetTopWindow", "Ptr", 0, "Ptr")
+            n := 0
+            exFn := (A_PtrSize = 8) ? "GetWindowLongPtrW" : "GetWindowLongW"
+            while (w && n < 300) {
+                n += 1
+                cur := w
+                w := DllCall("GetWindow", "Ptr", cur, "UInt", 2, "Ptr")    ; GW_HWNDNEXT: the next window down
+                try {                                                       ; one odd window must never stop the walk
+                    if (cur = tbHwnd || ovs.Has(cur) || !DllCall("IsWindowVisible", "Ptr", cur, "Int") || DllCall("IsIconic", "Ptr", cur, "Int")) {
+                        continue
+                    }
+                    if (DllCall(exFn, "Ptr", cur, "Int", -20, "Ptr") & 0x20) {    ; WS_EX_TRANSPARENT: click-through layers (ours and other tools')
+                        continue
+                    }
+                    cloaked := 0
+                    DllCall("dwmapi\DwmGetWindowAttribute", "Ptr", cur, "UInt", 14, "UInt*", &cloaked, "UInt", 4)
+                    if cloaked {
+                        continue
+                    }
+                    cls := WinGetClass("ahk_id " cur)
+                    if (cls = "Shell_TrayWnd" || cls = "Shell_SecondaryTrayWnd") {
+                        continue
+                    }
+                    if !DllCall("GetWindowRect", "Ptr", cur, "Ptr", rc.Ptr) {
+                        continue
+                    }
+                    ox := Min(NumGet(rc, 8, "Int"), mr) - Max(NumGet(rc, 0, "Int"), ml)
+                    oy := Min(NumGet(rc, 12, "Int"), mb) - Max(NumGet(rc, 4, "Int"), mt)
+                    if (ox <= 0 || oy <= 0 || (ox * oy) * 2 < monArea) {
+                        continue                                            ; small window: does not decide
+                    }
+                    res := this.IsFullscreenOnMonitor(cur, cls, st)
+                    exe := ""
+                    try exe := WinGetProcessName("ahk_id " cur)
+                    who := cls " / " exe " / " NumGet(rc, 0, "Int") "," NumGet(rc, 4, "Int") " to " NumGet(rc, 8, "Int") "," NumGet(rc, 12, "Int")
+                    break
+                } catch as e1 {
+                    try DebugLogEvent("Taskbar dimmer: skipped a window in the fullscreen check (" e1.Message ")", "DEBUG")
+                    continue
+                }
+            }
+        } catch as e2 {
+            try DebugLogEvent("Taskbar dimmer: fullscreen check failed (" e2.Message ")", "DEBUG")
+        }
+        if (!st.HasProp("fsVal") || st.fsVal != res) {
+            try DebugLogEvent("Taskbar dimmer: fullscreen on this monitor = " (res ? "YES, taskbar left alone" : "no, dimming allowed") " | deciding window: " (who != "" ? who : "none"), "DEBUG")
+        }
+        st.fsTick := now
+        st.fsVal := res
+        return res
     }
 
     ; ==========================================================================

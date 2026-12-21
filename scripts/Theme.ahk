@@ -2688,17 +2688,18 @@ FieldBuddyRepaint(editHwnd) {
 ShowWithFade(guiObj, opts := "", ms := 160) {
     global ThemeRebuilding, ThemeBackdropActive
     hwnd := guiObj.Hwnd
-    DebugLogEvent("Settings build C: skinning controls", "DEBUG")
+    DebugLogEvent("Settings build C: skinning controls (+" SettingsBuildMs() " ms)", "DEBUG")
     SkinWindow(hwnd)
-    DebugLogEvent("Settings build D: controls skinned", "DEBUG")
+    DebugLogEvent("Settings build D: controls skinned (+" SettingsBuildMs() " ms)", "DEBUG")
     ; Theme rebuilds: no alpha fade (a layered window at alpha 0 leaves boxes/lines unpainted)
     ; Backdrop (Mica / Mica Alt / Acrylic) windows: no fade either, a layered window does not mix with the backdrop
   if (ThemeRebuilding || ThemeBackdropActive) {
         guiObj.Show(opts)
-        DebugLogEvent("Settings build E: window shown, repainting", "DEBUG")
+        DebugLogEvent("Settings build E: window shown, repainting (+" SettingsBuildMs() " ms)", "DEBUG")
         ForceFullRepaint(hwnd, !ThemeBackdropActive)
         DllCall("RedrawWindow", "Ptr", hwnd, "Ptr", 0, "Ptr", 0, "UInt", ThemeBackdropActive ? 0x0181 : 0x0585)
-        DebugLogEvent("Settings build F: repaint done", "DEBUG")
+        DebugLogEvent("Settings build F: repaint done (+" SettingsBuildMs() " ms)", "DEBUG")
+        RefreshPushButtonsSoon(guiObj)    ; [button-dark-fix] this path had no delayed repaint (the fade path below has one)
         return
     }
     try WinSetTransparent(0, hwnd)
@@ -2719,6 +2720,33 @@ ShowWithFade(guiObj, opts := "", ms := 160) {
     try WinSetTransparent("Off", hwnd)
     ForceFullRepaint(hwnd)
     SetTimer(() => (WinExist(hwnd) ? ForceFullRepaint(hwnd, false) : 0), -120)
+    RefreshPushButtonsSoon(guiObj)    ; [button-dark-fix]
+}
+
+; [button-dark-fix] Push buttons get their dark / light look from OnPushButtonDraw (attached by SkinWindow). A paint that happens while the
+; window is being shown can miss it and leave the buttons in the plain Windows look until the mouse touches them. This makes sure the
+; handler is attached and repaints every visible push button, right after the window is shown and again shortly after (two separate
+; timers, so the second one is not replaced by the first). Safe to call on a window that is already gone or hidden.
+RefreshPushButtons(guiObj) {
+    try {
+        if (!IsObject(guiObj) || !DllCall("IsWindow", "Ptr", guiObj.Hwnd, "Int") || !DllCall("IsWindowVisible", "Ptr", guiObj.Hwnd, "Int")) {
+            return
+        }
+        SkinWindow(guiObj.Hwnd)    ; idempotent: only buttons that do not have the handler yet get it
+        for ctrl in guiObj {
+            if (ctrl.Type != "Button" || !DllCall("IsWindowVisible", "Ptr", ctrl.Hwnd, "Int")) {
+                continue
+            }
+            DllCall("InvalidateRect", "Ptr", ctrl.Hwnd, "Ptr", 0, "Int", 0)    ; no erase: the button paints its own background
+            DllCall("UpdateWindow", "Ptr", ctrl.Hwnd)
+        }
+    }
+}
+
+RefreshPushButtonsSoon(guiObj) {
+    RefreshPushButtons(guiObj)
+    SetTimer(() => RefreshPushButtons(guiObj), -40)
+    SetTimer(() => RefreshPushButtons(guiObj), -250)
 }
 
 ; Repaints every child bottom-to-top (tab first, then boxes, then controls on top)
@@ -2733,11 +2761,11 @@ ForceFullRepaint(hwnd, erase := true) {
     inRepaint[hwnd] := true
     doErase := (erase && !ThemeBackdropActive)
     try {
-        DebugLogEvent("ForceFullRepaint 1/3: SkinWindow", "DEBUG")
+        DebugLogEvent("ForceFullRepaint 1/3: SkinWindow (+" SettingsBuildMs() " ms)", "DEBUG")
         SkinWindow(hwnd)
-        DebugLogEvent("ForceFullRepaint 2/3: RedrawWindow", "DEBUG")
+        DebugLogEvent("ForceFullRepaint 2/3: RedrawWindow (+" SettingsBuildMs() " ms)", "DEBUG")
         DllCall("RedrawWindow", "Ptr", hwnd, "Ptr", 0, "Ptr", 0, "UInt", doErase ? 0x0485 : 0x0081)
-        DebugLogEvent("ForceFullRepaint 3/3: child loop", "DEBUG")
+        DebugLogEvent("ForceFullRepaint 3/3: child loop (+" SettingsBuildMs() " ms)", "DEBUG")
         _seenChildren := Map()
         child := DllCall("GetWindow", "Ptr", hwnd, "UInt", 5, "Ptr")        ; GW_CHILD
         while child {
@@ -2800,7 +2828,10 @@ StyleControlTheme(ctrl, darkMode, muted := false) {
             ctrl.OnNotify(-12, OnSliderCustomDraw)
             SliderSwallowErase(ctrl.Hwnd)
         } else if (ctrl.Type = "Button") {
-            DllCall("uxtheme\SetWindowTheme", "Ptr", ctrl.Hwnd, "Str", "Explorer", "Ptr", 0)
+            ; [button-dark-fix] OnPushButtonDraw paints these, but any paint that skips it (the first one after the window is shown,
+            ; e.g. when opened from the tray) is drawn by Windows with this theme. "Explorer" is the LIGHT style, so the buttons flashed
+            ; light until the mouse touched them. They now carry the style that matches the current mode.
+            DllCall("uxtheme\SetWindowTheme", "Ptr", ctrl.Hwnd, "Str", modeStr, "Ptr", 0)
         } else if ((ctrl.Type = "Edit" && (DllCall("GetWindowLongW", "Ptr", ctrl.Hwnd, "Int", -16, "Int") & 0x4)) || ctrl.Type = "ListBox") {
             ; [scrollbar-classic] Multi-line boxes and lists: the "Explorer" visual style makes Windows draw its own thin scroll bar that
             ; grows arrow buttons (up / down arrows) whenever the mouse is over it, and its box surface is a different grey from ours.

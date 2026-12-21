@@ -1,0 +1,3091 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>OLED Engine v2.4.2 &amp; Auto-Builder — Final UI Demo</title>
+<script src="https://www.gstatic.com/antigravity/web/dev/tailwindcss.min.js"></script>
+<style>
+  /* App-window theme tokens (shared by both Settings Window & Auto-Builder) */
+  .oled-win {
+    --accent: #00C4C4;
+    --accent-rgb: 0, 196, 196;
+    --accent-soft: rgba(0, 196, 196, 0.14);
+    --accent-text: #041315;
+    --win-bg: #0D0F16;
+    --win-surface: #121520;
+    --win-surface-2: #181C2A;
+    --win-input: #0C0F16;
+    --win-border: rgba(255, 255, 255, 0.13);
+    --win-border-soft: rgba(255, 255, 255, 0.08);
+    --win-border-strong: rgba(255, 255, 255, 0.22);
+    --win-text: #F2F5FA;
+    --win-muted: #98A2B8;
+    --win-dim: #6B758C;
+    --win-toggle-off: #272D3D;
+    --win-shadow: 0 30px 85px rgba(0,0,0,0.62), 0 0 0 1px rgba(255,255,255,0.09);
+    --win-hover: rgba(255,255,255,0.055);
+    --win-danger: #FF4D4F;
+    --win-ok: #22C55E;
+    --win-warn: #F59E0B;
+    background: var(--win-bg);
+    color: var(--win-text);
+    box-shadow: var(--win-shadow);
+    transition: background-color 220ms ease, color 220ms ease, border-color 220ms ease;
+  }
+  .oled-win.light {
+    --win-bg: #F1F4F9;
+    --win-surface: #FFFFFF;
+    --win-surface-2: #E8EDF5;
+    --win-input: #FFFFFF;
+    --win-border: rgba(15, 23, 42, 0.14);
+    --win-border-soft: rgba(15, 23, 42, 0.08);
+    --win-border-strong: rgba(15, 23, 42, 0.24);
+    --win-text: #0F172A;
+    --win-muted: #475569;
+    --win-dim: #6F7B90;
+    --win-toggle-off: #CBD5E1;
+    --win-shadow: 0 24px 64px rgba(15,23,42,0.18), 0 0 0 1px rgba(15,23,42,0.09);
+    --win-hover: rgba(15,23,42,0.045);
+  }
+  .oled-win.backdrop-mica {
+    background:
+      radial-gradient(ellipse 90% 60% at 15% 0%, rgba(var(--accent-rgb), 0.14), transparent 55%),
+      radial-gradient(ellipse 80% 50% at 90% 100%, rgba(99, 102, 241, 0.12), transparent 60%),
+      rgba(13, 15, 22, 0.87);
+    backdrop-filter: blur(22px) saturate(130%);
+  }
+  .oled-win.backdrop-micaalt {
+    background:
+      radial-gradient(ellipse 100% 70% at 18% 4%, rgba(var(--accent-rgb), 0.16), transparent 58%),
+      radial-gradient(ellipse 80% 60% at 85% 95%, rgba(168, 85, 247, 0.15), transparent 60%),
+      rgba(10, 12, 19, 0.82);
+    backdrop-filter: blur(28px) saturate(148%);
+  }
+  .oled-win.backdrop-acrylic {
+    background:
+      linear-gradient(135deg, rgba(var(--accent-rgb), 0.11), rgba(14, 17, 27, 0.74) 55%, rgba(56, 189, 248, 0.08));
+    backdrop-filter: blur(36px) saturate(165%);
+  }
+
+  /* Classic OLED Engine Legend-Style Framed Section Boxes */
+  fieldset.oled-sec {
+    position: relative;
+    border: 1px solid var(--win-border);
+    border-radius: 7px;
+    background: rgba(255,255,255,0.015);
+    padding: 12px 14px 13px;
+    margin: 0;
+    min-width: 0;
+    transition: border-color 180ms ease, opacity 240ms cubic-bezier(.22,1,.36,1), filter 240ms ease, background-color 180ms ease;
+  }
+  .oled-win.light fieldset.oled-sec { background: rgba(255,255,255,0.75); }
+  fieldset.oled-sec:hover { border-color: var(--win-border-strong); }
+  fieldset.oled-sec.disabled-card { opacity: 0.44; filter: grayscale(0.28); }
+  fieldset.oled-sec > legend {
+    font-size: 12px;
+    font-weight: 600;
+    color: var(--win-text);
+    padding: 0 7px;
+    margin-left: -3px;
+    letter-spacing: 0.01em;
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+  }
+  fieldset.oled-sec > legend .sub { font-weight: 400; color: var(--win-dim); }
+
+  /* Pill Switch */
+  .oled-switch {
+    position: relative;
+    width: 36px;
+    height: 19px;
+    border-radius: 999px;
+    background: var(--win-toggle-off);
+    cursor: pointer;
+    flex-shrink: 0;
+    transition: background-color 180ms ease, box-shadow 180ms ease;
+    border: 1px solid rgba(255,255,255,0.06);
+  }
+  .oled-win.light .oled-switch { border-color: rgba(15,23,42,0.08); }
+  .oled-switch::after {
+    content: "";
+    position: absolute;
+    top: 2px;
+    left: 2px;
+    width: 13px;
+    height: 13px;
+    border-radius: 999px;
+    background: #FFFFFF;
+    box-shadow: 0 1px 3px rgba(0,0,0,0.38);
+    transition: transform 200ms cubic-bezier(.22,1,.36,1), width 130ms ease;
+  }
+  .oled-switch.on {
+    background: var(--accent);
+    box-shadow: 0 0 0 2px rgba(var(--accent-rgb), 0.16);
+  }
+  .oled-switch.on::after { transform: translateX(17px); }
+  .oled-switch:active::after { width: 16px; }
+  .oled-switch.on:active::after { transform: translateX(14px); }
+
+  /* Unified Dark/Light Inputs & Selects */
+  .oled-input, .oled-select {
+    background: var(--win-input);
+    color: var(--win-text);
+    border: 1px solid var(--win-border-strong);
+    border-radius: 5px;
+    font-size: 12px;
+    padding: 4px 8px;
+    height: 28px;
+    outline: none;
+    transition: border-color 160ms ease, box-shadow 160ms ease, background-color 160ms ease;
+  }
+  textarea.oled-input { height: auto; }
+  .oled-input:focus, .oled-select:focus {
+    border-color: var(--accent);
+    box-shadow: 0 0 0 2px rgba(var(--accent-rgb), 0.18);
+  }
+  .oled-input:disabled, .oled-select:disabled { opacity: 0.45; cursor: not-allowed; }
+
+  /* Perfectly aligned custom numeric stepper */
+  .num-wrap {
+    display: inline-flex;
+    align-items: stretch;
+    height: 26px;
+    background: var(--win-input);
+    border: 1px solid var(--win-border-strong);
+    border-radius: 5px;
+    overflow: hidden;
+    flex-shrink: 0;
+    transition: border-color 160ms ease, box-shadow 160ms ease;
+  }
+  .num-wrap:focus-within {
+    border-color: var(--accent);
+    box-shadow: 0 0 0 2px rgba(var(--accent-rgb), 0.18);
+  }
+  .num-wrap.disabled { opacity: 0.45; pointer-events: none; }
+  .num-wrap input[type="number"] {
+    background: transparent;
+    color: var(--win-text);
+    border: 0;
+    outline: none;
+    font-size: 12px;
+    font-variant-numeric: tabular-nums;
+    width: 48px;
+    text-align: center;
+    padding: 0 4px;
+    -moz-appearance: textfield;
+  }
+  .num-wrap.sm input[type="number"] { width: 40px; }
+  .num-wrap input[type="number"]::-webkit-inner-spin-button,
+  .num-wrap input[type="number"]::-webkit-outer-spin-button {
+    -webkit-appearance: none;
+    margin: 0;
+  }
+  .num-arrows {
+    display: flex;
+    flex-direction: column;
+    border-left: 1px solid var(--win-border);
+    width: 17px;
+  }
+  .num-arrows button {
+    flex: 1;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 7px;
+    line-height: 1;
+    color: var(--win-muted);
+    background: var(--win-surface-2);
+    cursor: pointer;
+    padding: 0;
+    transition: background-color 120ms ease, color 120ms ease;
+  }
+  .num-arrows button:first-child { border-bottom: 1px solid var(--win-border); }
+  .num-arrows button:hover { background: var(--accent-soft); color: var(--accent); }
+
+  /* Slider + floating value tooltip */
+  .range-box {
+    position: relative;
+    display: flex;
+    align-items: center;
+    flex: 1;
+    min-width: 0;
+  }
+  .oled-range {
+    -webkit-appearance: none;
+    appearance: none;
+    height: 4px;
+    border-radius: 999px;
+    background: var(--win-toggle-off);
+    outline: none;
+    cursor: pointer;
+    width: 100%;
+  }
+  .oled-range::-webkit-slider-thumb {
+    -webkit-appearance: none;
+    appearance: none;
+    width: 13px;
+    height: 13px;
+    border-radius: 999px;
+    background: #1B2030;
+    border: 2.5px solid var(--accent);
+    box-shadow: 0 1px 4px rgba(0,0,0,0.5);
+    transition: transform 120ms ease, box-shadow 120ms ease;
+  }
+  .oled-win.light .oled-range::-webkit-slider-thumb { background: #FFFFFF; }
+  .oled-range::-webkit-slider-thumb:hover {
+    transform: scale(1.18);
+    box-shadow: 0 0 0 4px rgba(var(--accent-rgb), 0.22);
+  }
+  .range-bubble {
+    position: absolute;
+    bottom: 18px;
+    transform: translateX(-50%);
+    background: var(--win-surface-2);
+    color: var(--win-text);
+    border: 1px solid rgba(var(--accent-rgb), 0.55);
+    font-size: 11px;
+    font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+    padding: 1px 6px;
+    border-radius: 4px;
+    pointer-events: none;
+    opacity: 0;
+    transition: opacity 120ms ease;
+    white-space: nowrap;
+    box-shadow: 0 4px 12px rgba(0,0,0,0.45);
+  }
+  .range-box:hover .range-bubble,
+  .range-box.dragging .range-bubble { opacity: 1; }
+
+  /* Buttons */
+  .oled-btn {
+    background: var(--win-surface-2);
+    color: var(--win-text);
+    border: 1px solid var(--win-border-strong);
+    border-radius: 5px;
+    font-size: 12px;
+    font-weight: 500;
+    height: 28px;
+    padding: 0 12px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 5px;
+    cursor: pointer;
+    transition: background-color 140ms ease, border-color 140ms ease, transform 90ms ease;
+    white-space: nowrap;
+  }
+  .oled-btn:hover { background: var(--win-hover); border-color: rgba(var(--accent-rgb), 0.5); }
+  .oled-btn:active { transform: translateY(1px); }
+  .oled-btn:disabled { opacity: 0.4; cursor: not-allowed; }
+  .oled-btn.primary {
+    background: var(--accent);
+    color: var(--accent-text);
+    border-color: transparent;
+    font-weight: 600;
+  }
+  .oled-btn.primary:hover { filter: brightness(1.08); }
+  .oled-btn.danger { color: #FF6B6D; border-color: rgba(255,77,79,0.32); }
+  .oled-btn.danger:hover { background: rgba(255,77,79,0.12); border-color: rgba(255,77,79,0.6); }
+  .oled-btn.ghost { background: transparent; border-color: transparent; color: var(--win-muted); }
+  .oled-btn.ghost:hover { background: var(--win-hover); color: var(--win-text); border-color: transparent; }
+
+  /* Seamless Tab Strip with gliding active pill */
+  #tabStrip { position: relative; }
+  #tabGlide {
+    position: absolute;
+    top: 8px;
+    left: 0;
+    height: 28px;
+    border-radius: 6px;
+    background: var(--accent);
+    box-shadow: 0 2px 10px rgba(var(--accent-rgb), 0.28);
+    transition: transform 200ms cubic-bezier(.22,1,.36,1), width 200ms cubic-bezier(.22,1,.36,1);
+    pointer-events: none;
+    z-index: 0;
+  }
+  .oled-tab {
+    position: relative;
+    z-index: 1;
+    font-size: 12px;
+    font-weight: 500;
+    height: 28px;
+    padding: 0 10px;
+    border-radius: 6px;
+    color: var(--win-muted);
+    cursor: pointer;
+    white-space: nowrap;
+    border: 1px solid transparent;
+    transition: color 160ms ease, background-color 140ms ease;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 5px;
+    flex: 1 0 auto;
+  }
+  .oled-tab:hover { color: var(--win-text); background: var(--win-hover); }
+  .oled-tab.active {
+    background: transparent;
+    color: var(--accent-text);
+    font-weight: 600;
+  }
+
+  /* Custom Radio Card for Auto-Builder */
+  .ver-option {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    padding: 7px 10px;
+    border-radius: 6px;
+    border: 1px solid transparent;
+    cursor: pointer;
+    transition: background-color 140ms ease, border-color 140ms ease;
+  }
+  .ver-option:hover { background: var(--win-hover); }
+  .ver-option.selected {
+    background: var(--accent-soft);
+    border-color: rgba(var(--accent-rgb), 0.48);
+  }
+  .ver-radio-dot {
+    width: 14px;
+    height: 14px;
+    border-radius: 999px;
+    border: 1.5px solid var(--win-border-strong);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    flex-shrink: 0;
+  }
+  .ver-option.selected .ver-radio-dot { border-color: var(--accent); }
+  .ver-option.selected .ver-radio-dot::after {
+    content: "";
+    width: 7px;
+    height: 7px;
+    border-radius: 999px;
+    background: var(--accent);
+  }
+
+  /* Animations */
+  @keyframes tabSlideIn {
+    from { opacity: 0; transform: translateY(4px); }
+    to   { opacity: 1; transform: translateY(0); }
+  }
+  .tab-panel-anim { animation: tabSlideIn 190ms cubic-bezier(.22,1,.36,1); }
+
+  .collapsible {
+    overflow: hidden;
+    transition: max-height 260ms cubic-bezier(.22,1,.36,1), opacity 200ms ease, margin 200ms ease;
+    max-height: 520px;
+    opacity: 1;
+  }
+  .collapsible.collapsed {
+    max-height: 0;
+    opacity: 0;
+    margin-top: 0 !important;
+    margin-bottom: 0 !important;
+    pointer-events: none;
+  }
+
+  /* SDR/HDR Segmented Switch */
+  .sdr-hdr-seg {
+    display: inline-flex;
+    background: var(--win-input);
+    border: 1px solid var(--win-border-strong);
+    border-radius: 999px;
+    padding: 2px;
+    gap: 2px;
+  }
+  .sdr-hdr-seg button {
+    font-size: 12px;
+    font-weight: 600;
+    padding: 1px 13px;
+    border-radius: 999px;
+    color: var(--win-muted);
+    cursor: pointer;
+    transition: background-color 160ms ease, color 160ms ease, box-shadow 160ms ease;
+  }
+  .sdr-hdr-seg button.active-sdr { background: #2563EB; color: #FFFFFF; box-shadow: 0 0 8px rgba(37,99,235,0.45); }
+  .sdr-hdr-seg button.active-hdr { background: linear-gradient(90deg, #F59E0B, #EF4444); color: #FFFFFF; box-shadow: 0 0 8px rgba(245,158,11,0.45); }
+
+  /* Tables */
+  .oled-table { width: 100%; border-collapse: collapse; font-size: 12px; }
+  .oled-table th {
+    text-align: left;
+    font-weight: 600;
+    color: var(--win-muted);
+    padding: 6px 10px;
+    border-bottom: 1px solid var(--win-border);
+    background: var(--win-surface-2);
+    white-space: nowrap;
+  }
+  .oled-table td {
+    padding: 6px 10px;
+    border-bottom: 1px solid var(--win-border-soft);
+    color: var(--win-text);
+  }
+  .oled-table tr:last-child td { border-bottom: none; }
+  .oled-table tr.sel td { background: var(--accent-soft); }
+  .oled-table tr.clickable:hover td { background: var(--win-hover); cursor: pointer; }
+
+  .oled-scroll::-webkit-scrollbar { width: 7px; height: 7px; }
+  .oled-scroll::-webkit-scrollbar-thumb { background: rgba(148,163,184,0.28); border-radius: 99px; }
+  .oled-scroll::-webkit-scrollbar-track { background: transparent; }
+
+  /* Dim Preview Overlay */
+  .dim-preview-overlay {
+    position: absolute;
+    inset: 0;
+    pointer-events: none;
+    border-radius: 12px;
+    z-index: 40;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    opacity: 0;
+    transition: opacity 420ms ease;
+  }
+  .dim-preview-overlay.show { opacity: 1; }
+  .dim-preview-badge {
+    background: rgba(12,15,24,0.92);
+    border: 1px solid rgba(var(--accent-rgb), 0.55);
+    color: #fff;
+    padding: 9px 18px;
+    border-radius: 999px;
+    font-size: 12px;
+    font-weight: 600;
+    box-shadow: 0 12px 32px rgba(0,0,0,0.55);
+  }
+
+  /* Release Notes Modal */
+  .rn-modal-backdrop {
+    position: fixed;
+    inset: 0;
+    background: rgba(0,0,0,0.68);
+    backdrop-filter: blur(6px);
+    z-index: 60;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 16px;
+    opacity: 0;
+    pointer-events: none;
+    transition: opacity 180ms ease;
+  }
+  .rn-modal-backdrop.open { opacity: 1; pointer-events: auto; }
+  .rn-modal {
+    width: 100%;
+    max-width: 820px;
+    max-height: 84vh;
+    background: #10131D;
+    color: #F2F5FA;
+    border: 1px solid rgba(255,255,255,0.14);
+    border-radius: 12px;
+    box-shadow: 0 32px 90px rgba(0,0,0,0.72);
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+    transform: translateY(8px) scale(0.985);
+    transition: transform 200ms cubic-bezier(.22,1,.36,1);
+  }
+  .rn-modal-backdrop.open .rn-modal { transform: translateY(0) scale(1); }
+
+  /* Reverse countdown bar: full on left, shrinks right -> left until 0 s */
+  .countdown-track {
+    position: relative;
+    height: 6px;
+    border-radius: 999px;
+    overflow: hidden;
+    background: var(--win-toggle-off);
+  }
+  .countdown-fill {
+    position: absolute;
+    top: 0;
+    left: 0;
+    height: 100%;
+    border-radius: 999px;
+    transition: width 880ms linear, background-color 220ms ease;
+  }
+
+  /* Tray Icon Diagram Badge */
+  .tray-icon-tile {
+    position: relative;
+    width: 30px;
+    height: 30px;
+    border-radius: 6px;
+    background: #1B2030;
+    border: 1px solid rgba(255,255,255,0.14);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    flex-shrink: 0;
+  }
+  .tray-icon-tile .screen {
+    width: 16px;
+    height: 11px;
+    border-radius: 2px;
+    border: 1.8px solid #E2E8F0;
+  }
+  .tray-icon-tile .dot-tr {
+    position: absolute;
+    top: 3px;
+    right: 3px;
+    width: 7px;
+    height: 7px;
+    border-radius: 999px;
+    border: 1px solid #0F131C;
+  }
+  .tray-icon-tile .dot-br {
+    position: absolute;
+    bottom: 3px;
+    right: 3px;
+    width: 7px;
+    height: 7px;
+    border-radius: 999px;
+    border: 1px solid #0F131C;
+  }
+
+  @keyframes pulseDot {
+    0%,100% { transform: scale(1); opacity: 1; }
+    50% { transform: scale(1.25); opacity: 0.65; }
+  }
+  .dirty-dot { width: 7px; height: 7px; border-radius: 99px; background: var(--win-warn); animation: pulseDot 1.6s infinite; }
+
+  .chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    font-size: 12px;
+    padding: 2px 9px;
+    border-radius: 999px;
+    background: var(--win-surface-2);
+    border: 1px solid var(--win-border-strong);
+    color: var(--win-text);
+  }
+  .chip .x { cursor: pointer; color: var(--win-muted); font-weight: 700; }
+  .chip .x:hover { color: var(--win-danger); }
+
+  /* Dynamic Theme-Synced Tray Preview popup */
+  .tray-preview {
+    background: var(--win-surface-2);
+    border: 1px solid var(--win-border-strong);
+    border-radius: 8px;
+    padding: 4px;
+    font-size: 12px;
+    box-shadow: 0 12px 28px rgba(0,0,0,0.42);
+    transition: background-color 220ms ease, border-color 220ms ease;
+  }
+  .tray-preview button {
+    width: 100%;
+    text-align: left;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    padding: 4px 8px;
+    border-radius: 4px;
+    color: var(--win-text);
+    cursor: pointer;
+    transition: background-color 140ms ease, color 140ms ease;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .tray-preview button:hover { background: var(--accent-soft); color: var(--accent); }
+  .tray-preview button .tick { font-size: 11px; color: var(--accent); font-weight: 700; }
+
+  /* Smooth inline reveal/hide (e.g. "· Gentle" in Live Status) */
+  .inline-fade {
+    display: inline-block;
+    overflow: hidden;
+    vertical-align: bottom;
+    white-space: nowrap;
+    transition: opacity 220ms ease, max-width 220ms ease;
+    max-width: 90px;
+    opacity: 1;
+  }
+  .inline-fade.hidden-soft {
+    max-width: 0;
+    opacity: 0;
+  }
+
+  /* Floating Hover Tooltip (real tooltip bubble like AHK RegisterTip) */
+  #floatTip {
+    position: fixed;
+    z-index: 80;
+    max-width: 300px;
+    background: #141824;
+    color: #F2F5FA;
+    border: 1px solid rgba(255,255,255,0.18);
+    border-radius: 7px;
+    padding: 6px 10px;
+    font-size: 12px;
+    line-height: 1.4;
+    box-shadow: 0 12px 30px rgba(0,0,0,0.55);
+    pointer-events: none;
+    opacity: 0;
+    transform: translateY(3px);
+    transition: opacity 120ms ease, transform 120ms ease;
+  }
+  #floatTip.show { opacity: 1; transform: translateY(0); }
+
+  /* Scalable / Maximizable / Minimizable Windows with smooth animations & 8-edge resize */
+  .oled-win {
+    overflow: hidden;
+    min-width: 560px;
+    min-height: 360px;
+    transform-origin: center top;
+    transition:
+      background-color 220ms ease,
+      color 220ms ease,
+      border-color 220ms ease,
+      transform 220ms cubic-bezier(.22,1,.36,1),
+      opacity 180ms ease;
+  }
+  .oled-win.anim-resize {
+    transition:
+      width 240ms cubic-bezier(.22,1,.36,1),
+      height 240ms cubic-bezier(.22,1,.36,1),
+      max-width 240ms cubic-bezier(.22,1,.36,1),
+      transform 220ms cubic-bezier(.22,1,.36,1),
+      opacity 180ms ease;
+  }
+  .oled-win.maximized {
+    max-width: calc(100vw - 24px) !important;
+    width: calc(100vw - 24px) !important;
+    height: calc(100vh - 68px) !important;
+  }
+  .oled-win .win-body-scroll {
+    flex: 1 1 auto;
+    overflow-y: auto;
+    min-height: 0;
+  }
+  .oled-win.minimized {
+    opacity: 0;
+    transform: scale(0.84) translateY(36px);
+    pointer-events: none;
+    position: fixed;
+  }
+  /* 8-direction resize handles */
+  .rz { position: absolute; z-index: 35; }
+  .rz-n  { top: 0; left: 10px; right: 10px; height: 5px; cursor: ns-resize; }
+  .rz-s  { bottom: 0; left: 10px; right: 10px; height: 5px; cursor: ns-resize; }
+  .rz-w  { left: 0; top: 10px; bottom: 10px; width: 5px; cursor: ew-resize; }
+  .rz-e  { right: 0; top: 10px; bottom: 10px; width: 5px; cursor: ew-resize; }
+  .rz-nw { top: 0; left: 0; width: 10px; height: 10px; cursor: nwse-resize; }
+  .rz-ne { top: 0; right: 0; width: 10px; height: 10px; cursor: nesw-resize; }
+  .rz-sw { bottom: 0; left: 0; width: 10px; height: 10px; cursor: nesw-resize; }
+  .rz-se { bottom: 0; right: 0; width: 12px; height: 12px; cursor: nwse-resize; }
+  .oled-win.maximized .rz { display: none; }
+
+  /* Editable ComboBox dropdown menu (Auto-Builder Set Source) */
+  .combo-wrap { position: relative; display: inline-flex; align-items: stretch; }
+  .combo-wrap input { border-top-right-radius: 0; border-bottom-right-radius: 0; border-right: 0; }
+  .combo-toggle {
+    width: 24px;
+    background: var(--win-surface-2);
+    color: var(--win-muted);
+    border: 1px solid var(--win-border-strong);
+    border-top-right-radius: 5px;
+    border-bottom-right-radius: 5px;
+    font-size: 10px;
+    cursor: pointer;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+  }
+  .combo-toggle:hover { background: var(--accent-soft); color: var(--accent); }
+  .combo-menu {
+    position: absolute;
+    top: calc(100% + 4px);
+    left: 0;
+    right: 0;
+    background: #141824;
+    border: 1px solid rgba(255,255,255,0.16);
+    border-radius: 6px;
+    padding: 3px;
+    z-index: 50;
+    max-height: 180px;
+    overflow-y: auto;
+    box-shadow: 0 12px 28px rgba(0,0,0,0.55);
+    display: none;
+  }
+  .combo-menu.open { display: block; }
+  .combo-menu button {
+    width: 100%;
+    text-align: left;
+    font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+    font-size: 12px;
+    padding: 4px 8px;
+    border-radius: 4px;
+    color: #E2E8F0;
+    cursor: pointer;
+    display: flex;
+    justify-content: space-between;
+  }
+  .combo-menu button:hover { background: rgba(var(--accent-rgb), 0.18); }
+  .resize-hint {
+    position: absolute;
+    right: 3px;
+    bottom: 3px;
+    width: 12px;
+    height: 12px;
+    pointer-events: none;
+    opacity: 0.4;
+    background:
+      linear-gradient(135deg, transparent 45%, var(--win-dim) 45%, var(--win-dim) 55%, transparent 55%),
+      linear-gradient(135deg, transparent 70%, var(--win-dim) 70%, var(--win-dim) 80%, transparent 80%);
+  }
+  .min-dock {
+    position: fixed;
+    left: 16px;
+    bottom: 16px;
+    z-index: 70;
+    display: none;
+    align-items: center;
+    gap: 8px;
+    padding: 7px 14px;
+    border-radius: 999px;
+    background: #141824;
+    color: #F2F5FA;
+    border: 1px solid rgba(0,196,196,0.45);
+    box-shadow: 0 12px 32px rgba(0,0,0,0.55);
+    font-size: 12px;
+    font-weight: 600;
+    cursor: pointer;
+  }
+  .min-dock.show { display: inline-flex; }
+
+  .sec-divider { border-top: 1px solid var(--win-border-soft); }
+  .dim-col-right { display: grid; grid-template-columns: 112px 1fr 56px 124px; align-items: center; gap: 12px; }
+  /* Full-bleed native WebView2 app shell: remove demo wrapper chrome */
+  html, body {
+    margin: 0 !important;
+    padding: 0 !important;
+    background: #0D0F16 !important;
+    overflow: hidden !important;
+    height: 100vh !important;
+  }
+  body > div:first-of-type { display: none !important; }
+  #builderWin, #minDock { display: none !important; }
+  #oledWin {
+    max-width: none !important;
+    width: 100vw !important;
+    height: 100vh !important;
+    border-radius: 0 !important;
+    box-shadow: none !important;
+    margin: 0 !important;
+  }
+  #oledWin > .flex.items-center.justify-between.px-4.py-2 { display: none !important; }
+  #oledWin .resize-hint, #oledWin .rz { display: none !important; }
+  .oled-switch + span { white-space: nowrap; }
+</style>
+</head>
+<body class="m-0 p-0 overflow-hidden" style="background:#0D0F16;">
+
+<!-- Top Demo Control Strip: Switch between Settings Window & Auto-Builder -->
+<div class="max-w-[940px] mx-auto mb-3 flex flex-wrap items-center justify-between gap-2 text-xs">
+  <div class="flex items-center gap-1 p-0.5 rounded-lg bg-[var(--card)] border border-[var(--border)]">
+    <button id="modeSettings" class="px-3 py-1 rounded-md font-semibold cursor-pointer transition-all">Settings Window</button>
+    <button id="modeBuilder" class="px-3 py-1 rounded-md font-medium cursor-pointer transition-all text-[var(--muted-foreground)]">Auto-Builder</button>
+  </div>
+  <div class="flex flex-wrap items-center gap-2">
+    <label class="flex items-center gap-1.5 text-[var(--muted-foreground)]">
+      Accent
+      <button data-accent="#00C4C4" title="Teal (Current)" class="w-4 h-4 rounded-full border border-white/40 cursor-pointer accent-swatch" style="background:#00C4C4"></button>
+      <button data-accent="#A855F7" title="Purple (v2.0 Classic)" class="w-4 h-4 rounded-full border border-white/20 cursor-pointer accent-swatch" style="background:#A855F7"></button>
+      <button data-accent="#3B82F6" title="Blue" class="w-4 h-4 rounded-full border border-white/20 cursor-pointer accent-swatch" style="background:#3B82F6"></button>
+      <button data-accent="#10B981" title="Emerald" class="w-4 h-4 rounded-full border border-white/20 cursor-pointer accent-swatch" style="background:#10B981"></button>
+      <button data-accent="#F59E0B" title="Amber" class="w-4 h-4 rounded-full border border-white/20 cursor-pointer accent-swatch" style="background:#F59E0B"></button>
+      <input id="customAccentPicker" type="color" value="#00C4C4" class="w-5 h-5 rounded cursor-pointer border-0 bg-transparent p-0" title="Custom Accent Color" />
+    </label>
+    <label class="flex items-center gap-1.5 text-[var(--muted-foreground)]" title="Test a custom window background color">
+      Bg
+      <input id="customBgPicker" type="color" value="#0D0F16" class="w-5 h-5 rounded cursor-pointer border-0 bg-transparent p-0" title="Custom background color" />
+      <button id="resetBgQuick" class="px-1.5 py-0.5 rounded bg-[var(--card)] border border-[var(--border)] cursor-pointer text-[11px]" title="Reset background color">Reset</button>
+    </label>
+    <button id="quickThemeBtn" class="px-2.5 py-1 rounded-md bg-[var(--card)] border border-[var(--border)] hover:opacity-90 cursor-pointer">Light / Dark</button>
+  </div>
+</div>
+
+<!-- Simulated Frameless Window (OLED Engine Settings) -->
+<div id="oledWin" class="oled-win backdrop-micaalt relative max-w-[940px] mx-auto rounded-[12px] overflow-hidden flex flex-col">
+
+  <!-- Dim Preview Overlay -->
+  <div id="dimPreview" class="dim-preview-overlay">
+    <div id="dimPreviewLabel" class="dim-preview-badge">Previewing Dim (100% Blackout) — Restores in 3s</div>
+  </div>
+
+  <!-- Title Bar -->
+  <div class="flex items-center justify-between px-4 py-2 border-b border-[var(--win-border-soft)] select-none">
+    <div class="flex items-center gap-2.5 min-w-0">
+      <div class="w-5 h-5 rounded flex items-center justify-center shrink-0" style="background: rgba(var(--accent-rgb), 0.14); border: 1px solid rgba(var(--accent-rgb), 0.48);">
+        <div class="w-2.5 h-2.5 rounded-[2px]" style="border: 1.7px solid var(--accent);"></div>
+      </div>
+      <span class="text-[13px] font-semibold tracking-tight truncate">OLED Engine</span>
+      <span id="headerStatePill" class="hidden sm:inline-flex items-center gap-1.5 text-xs px-2 py-0.5 rounded-full" style="background: rgba(34,197,94,0.12); color: #4ADE80; border: 1px solid rgba(34,197,94,0.28);">
+        <span class="w-1.5 h-1.5 rounded-full bg-green-400"></span>
+        Active
+      </span>
+      <span id="dirtyBadge" class="hidden items-center gap-1.5 text-xs px-2 py-0.5 rounded-full" style="background: rgba(245,158,11,0.14); color: #FBBF24; border: 1px solid rgba(245,158,11,0.3);">
+        <span class="dirty-dot"></span>
+        Unsaved Changes
+      </span>
+    </div>
+    <div class="flex items-center gap-0.5">
+      <button id="sBtnMin" class="oled-btn ghost !h-6 !w-7 !p-0" title="Minimize">─</button>
+      <button id="sBtnMax" class="oled-btn ghost !h-6 !w-7 !p-0" title="Maximize / Restore">□</button>
+      <button id="sBtnClose" class="oled-btn ghost !h-6 !w-7 !p-0 hover:!bg-red-500/20 hover:!text-red-400" title="Close">✕</button>
+    </div>
+  </div>
+
+  <!-- Equal-Axis Pill Tab Strip -->
+  <div id="tabStrip" class="oled-scroll flex items-center gap-1 px-3 py-2 overflow-x-auto border-b border-[var(--win-border-soft)]" style="background: rgba(0,0,0,0.10);"></div>
+
+  <!-- Main Tab Body (flex-1 scrollable so resizing scales cleanly) -->
+  <div id="tabBody" class="oled-scroll win-body-scroll px-4 py-3 min-h-[420px] space-y-2.5"></div>
+
+    <!-- Footer Bar (decluttered & balanced) -->
+  <div class="border-t border-[var(--win-border-soft)] px-4 py-2.5 flex flex-wrap items-center justify-between gap-3" style="background: rgba(0,0,0,0.16);">
+    <div class="min-w-0 flex-1 flex items-center gap-3">
+      <div class="min-w-0">
+        <div id="footerInfo" class="text-xs text-[var(--win-muted)] truncate">Monitor 1 (Primary): DQO27360 — 2560×1440 @ 360 Hz</div>
+        <div class="flex items-center gap-2 mt-0.5 text-[11px] text-[var(--win-dim)]">
+          <span class="font-mono">v2.4.2</span>
+          <span id="footerUpdateWrap" class="inline-flex items-center">
+            <button id="footerUpdateBtn" class="inline-flex items-center gap-1 px-2 py-px rounded-full text-[11px] font-medium cursor-pointer transition-colors" style="background: rgba(var(--accent-rgb), 0.14); color: var(--accent); border: 1px solid rgba(var(--accent-rgb), 0.35);" data-action="openRnModal" title="A newer signed release is available — click to view notes">
+              <span class="w-1.5 h-1.5 rounded-full" style="background: var(--accent);"></span>
+              Update v2.4.3
+            </button>
+          </span>
+        </div>
+      </div>
+    </div>
+    <div class="flex items-center gap-1.5 shrink-0">
+      <button id="btnResetTab" class="oled-btn ghost !px-2.5">Reset Tab</button>
+      <button id="btnApply" class="oled-btn min-w-[74px]">Apply</button>
+      <button id="btnSaveClose" class="oled-btn primary min-w-[104px]">Save &amp; Close</button>
+      <button id="btnCancel" class="oled-btn min-w-[74px]">Cancel</button>
+    </div>
+  </div>
+  <div class="resize-hint"></div>
+  <div class="rz rz-n" data-rz="n"></div><div class="rz rz-s" data-rz="s"></div>
+  <div class="rz rz-w" data-rz="w"></div><div class="rz rz-e" data-rz="e"></div>
+  <div class="rz rz-nw" data-rz="nw"></div><div class="rz rz-ne" data-rz="ne"></div>
+  <div class="rz rz-sw" data-rz="sw"></div><div class="rz rz-se" data-rz="se"></div>
+</div>
+
+<!-- Simulated Matching Auto-Builder Window -->
+<div id="builderWin" class="oled-win backdrop-micaalt hidden relative max-w-[680px] mx-auto rounded-[12px] overflow-hidden flex-col">
+  <!-- Title Bar -->
+  <div class="flex items-center justify-between px-4 py-2 border-b border-[var(--win-border-soft)] select-none">
+    <div class="flex items-center gap-2.5">
+      <div class="w-5 h-5 rounded flex items-center justify-center shrink-0" style="background: rgba(var(--accent-rgb), 0.14); border: 1px solid rgba(var(--accent-rgb), 0.48);">
+        <div class="w-2.5 h-2.5 rounded-[2px]" style="border: 1.7px solid var(--accent);"></div>
+      </div>
+      <span class="text-[13px] font-semibold tracking-tight">OLED Engine Auto-Builder</span>
+      <span class="text-xs px-2 py-0.5 rounded-full font-mono" style="background: rgba(var(--accent-rgb), 0.14); color: var(--accent); border: 1px solid rgba(var(--accent-rgb), 0.35);">Source v2.4.2</span>
+    </div>
+    <div class="flex items-center gap-0.5">
+      <button id="bBtnMin" class="oled-btn ghost !h-6 !w-7 !p-0" title="Minimize">─</button>
+      <button id="bBtnMax" class="oled-btn ghost !h-6 !w-7 !p-0" title="Maximize / Restore">□</button>
+      <button id="bBtnClose" class="oled-btn ghost !h-6 !w-7 !p-0 hover:!bg-red-500/20 hover:!text-red-400" title="Hide Window">✕</button>
+    </div>
+  </div>
+
+  <!-- Body -->
+  <div class="win-body-scroll oled-scroll px-4 py-3.5 space-y-3">
+    <!-- Source Version & Rollback (Editable ComboBox — pick OR type any custom version!) -->
+    <fieldset class="oled-sec">
+      <legend>Source Script</legend>
+      <div class="flex flex-wrap items-center justify-between gap-3">
+        <div class="text-xs">
+          <div class="font-medium text-[var(--win-text)]">OLED Engine.ahk</div>
+          <div class="text-[var(--win-dim)] mt-0.5">Current version: <span class="font-mono text-[var(--win-muted)]">v2.4.2</span> · Signed via <span class="font-mono text-[var(--win-muted)]">oled_public.pem</span></div>
+        </div>
+        <div class="flex items-center gap-2">
+          <div class="combo-wrap">
+            <input id="abRollback" type="text" value="2.4.2" class="oled-input w-28 font-mono" placeholder="Type version..." data-tip="Type a custom base version OR click ▾ to choose an older version from history." />
+            <button id="abComboBtn" type="button" class="combo-toggle" title="Choose an older version from history">▾</button>
+            <div id="abComboMenu" class="combo-menu oled-scroll">
+              <button type="button" data-pickver="2.4.2"><span>2.4.2</span><span class="text-slate-400">Latest</span></button>
+              <button type="button" data-pickver="2.4.1"><span>2.4.1</span></button>
+              <button type="button" data-pickver="2.4.0"><span>2.4.0</span></button>
+              <button type="button" data-pickver="2.3.1"><span>2.3.1</span></button>
+              <button type="button" data-pickver="2.3.0"><span>2.3.0</span></button>
+              <button type="button" data-pickver="2.2.0"><span>2.2.0</span></button>
+              <button type="button" data-pickver="2.1.4"><span>2.1.4</span></button>
+              <button type="button" data-pickver="2.1.0"><span>2.1.0</span></button>
+              <button type="button" data-pickver="2.0.0"><span>2.0.0</span></button>
+            </div>
+          </div>
+          <button id="abSetSource" class="oled-btn">Set Source</button>
+        </div>
+      </div>
+    </fieldset>
+
+    <!-- Target Version Picker -->
+    <fieldset class="oled-sec space-y-1">
+      <legend>Select Target Version <span class="sub">· Hover for Help</span></legend>
+      <div id="abVerList" class="space-y-1"></div>
+      <div class="pt-1.5 flex items-center gap-3 pl-7">
+        <span class="text-xs text-[var(--win-muted)]">Custom Version</span>
+        <input id="abCustomVer" class="oled-input w-32 font-mono" value="2.4.3" disabled />
+      </div>
+    </fieldset>
+
+    <!-- What's New Editor -->
+    <fieldset class="oled-sec space-y-2">
+      <legend>What's New in This Version <span class="sub">· Auto-Bullet on Enter</span></legend>
+      <div class="flex flex-wrap items-center justify-between gap-2">
+        <div class="flex flex-wrap items-center gap-1.5">
+          <span class="text-xs text-[var(--win-dim)] mr-1">Insert Heading:</span>
+          <button class="oled-btn !h-6 !px-2 !text-xs" data-abhead="New">+ New</button>
+          <button class="oled-btn !h-6 !px-2 !text-xs" data-abhead="Fixes">+ Fixes</button>
+          <button class="oled-btn !h-6 !px-2 !text-xs" data-abhead="Performance">+ Performance</button>
+          <button class="oled-btn !h-6 !px-2 !text-xs" data-abhead="Improvements">+ Improvements</button>
+        </div>
+        <div class="flex items-center gap-1.5">
+          <button id="abExpandNotes" class="oled-btn !h-6 !px-2 !text-xs" title="Toggle taller editor area">Expand ↕</button>
+          <button id="abResetNotes" class="oled-btn ghost !h-6 !px-2 !text-xs">Reset Template</button>
+        </div>
+      </div>
+      <textarea id="abNotes" class="oled-input w-full min-h-[168px] h-48 resize-y font-mono leading-relaxed p-2.5" style="height: 192px;">Version 2.5.0
+
+New
+• Unified dark/light Settings UI and Auto-Builder redesign.
+
+Fixes
+• 
+
+Performance
+• 
+
+Improvements
+• </textarea>
+    </fieldset>
+
+    <!-- Build Options -->
+    <fieldset class="oled-sec space-y-2">
+      <legend>Release Options</legend>
+      <div class="grid grid-cols-1 gap-2">
+        <label class="inline-flex items-center gap-2.5 cursor-pointer select-none">
+          <span class="oled-switch on" data-absw="keepOld"></span>
+          <span class="text-xs font-medium">Keep older entries in the in-app What's New list</span>
+        </label>
+        <label class="inline-flex items-center gap-2.5 cursor-pointer select-none">
+          <span class="oled-switch" data-absw="writeSrc"></span>
+          <span class="text-xs font-medium">Save version + What's New into OLED Engine.ahk <span class="text-[var(--win-dim)] font-normal">(For Real Releases)</span></span>
+        </label>
+      </div>
+    </fieldset>
+
+    <!-- Status + Build Progress -->
+    <div class="rounded-lg border border-[var(--win-border)] px-3.5 py-2.5 space-y-1.5" style="background: rgba(0,0,0,0.2);">
+      <div class="flex items-center justify-between text-xs">
+        <span id="abStatusText" class="text-emerald-400 font-medium">Ready to compile v2.5.0.</span>
+        <span id="abStatusPct" class="font-mono text-[var(--win-dim)]">Idle</span>
+      </div>
+      <div class="countdown-track">
+        <div id="abProgress" class="countdown-fill" style="width:0%; background: var(--accent);"></div>
+      </div>
+    </div>
+
+    <!-- Perfectly Symmetrical 3-Column Primary Actions -->
+    <div class="grid grid-cols-3 gap-2.5">
+      <button id="abCompileRun" class="oled-btn primary !h-9">Compile &amp; Launch</button>
+      <button id="abCompileOnly" class="oled-btn !h-9">Compile Only</button>
+      <button id="abHide" class="oled-btn !h-9">Hide Window</button>
+    </div>
+    <button id="abHelp" class="oled-btn ghost w-full !h-8 border !border-[var(--win-border)]">Release Help (Repo + GitHub Release Checklist)</button>
+  </div>
+  <div class="resize-hint"></div>
+  <div class="rz rz-n" data-rz="n"></div><div class="rz rz-s" data-rz="s"></div>
+  <div class="rz rz-w" data-rz="w"></div><div class="rz rz-e" data-rz="e"></div>
+  <div class="rz rz-nw" data-rz="nw"></div><div class="rz rz-ne" data-rz="ne"></div>
+  <div class="rz rz-sw" data-rz="sw"></div><div class="rz rz-se" data-rz="se"></div>
+</div>
+
+<!-- Minimized Window Restore Pill -->
+<button id="minDock" class="min-dock" title="Click to restore window">
+  <span class="w-2 h-2 rounded-full" style="background: var(--accent);"></span>
+  <span id="minDockLabel">OLED Engine</span>
+</button>
+
+<!-- Full Release Notes Big View Modal -->
+<div id="rnModalBackdrop" class="rn-modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="rnModalTitle">
+  <div class="rn-modal">
+    <div class="flex flex-wrap items-center justify-between gap-2 px-5 py-3.5 border-b border-white/10" style="background: rgba(255,255,255,0.03);">
+      <div>
+        <h2 id="rnModalTitle" class="text-sm font-semibold">OLED Engine — Full Release Notes</h2>
+        <p class="text-xs text-slate-400 mt-0.5">Complete changelog history from v2.0.0 to v2.4.2</p>
+      </div>
+      <button id="rnCloseBtn" class="oled-btn !px-3">Close</button>
+    </div>
+    <div class="flex flex-wrap items-center gap-2 px-5 py-3 border-b border-white/10" style="background: rgba(0,0,0,0.2);">
+      <input id="rnSearch" type="text" class="oled-input flex-1 min-w-[180px]" placeholder="Search patch notes (e.g. taskbar, HDR, browser, zone)..." />
+      <div id="rnFilters" class="flex flex-wrap gap-1"></div>
+    </div>
+    <div id="rnVersionBar" class="oled-scroll flex items-center gap-1.5 px-5 py-2 overflow-x-auto border-b border-white/10 text-xs"></div>
+    <div id="rnContent" class="oled-scroll flex-1 overflow-y-auto px-5 py-4 space-y-5"></div>
+  </div>
+</div>
+
+<!-- Detailed Weekly Stats & Charts Modal -->
+<div id="statsModalBackdrop" class="rn-modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="statsModalTitle">
+  <div class="rn-modal">
+    <div class="flex flex-wrap items-center justify-between gap-2 px-5 py-3.5 border-b border-white/10" style="background: rgba(255,255,255,0.03);">
+      <div>
+        <h2 id="statsModalTitle" class="text-sm font-semibold">Detailed Usage &amp; Weekly Report</h2>
+        <p class="text-xs text-slate-400 mt-0.5">Active vs Idle Dim vs Manual Dim vs Blackout hours — Monitor 1 (Primary)</p>
+      </div>
+      <button id="statsCloseBtn" class="oled-btn !px-3">Close</button>
+    </div>
+    <div class="oled-scroll flex-1 overflow-y-auto px-5 py-4 space-y-4">
+      <div class="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
+        <div class="rounded-lg border border-white/10 p-3 bg-white/[0.02]"><div class="text-xs text-slate-400">Peak Protection Day</div><div class="text-base font-semibold font-mono mt-0.5">Sat (91%)</div></div>
+        <div class="rounded-lg border border-white/10 p-3 bg-white/[0.02]"><div class="text-xs text-slate-400">Total Wakes</div><div class="text-base font-semibold font-mono mt-0.5">166</div></div>
+        <div class="rounded-lg border border-white/10 p-3 bg-white/[0.02]"><div class="text-xs text-slate-400">Longest Dim Session</div><div class="text-base font-semibold font-mono mt-0.5">1h 48m</div></div>
+        <div class="rounded-lg border border-white/10 p-3 bg-white/[0.02]"><div class="text-xs text-slate-400">Blackout Share</div><div class="text-base font-semibold font-mono mt-0.5">77.1%</div></div>
+      </div>
+      <div class="rounded-lg border border-white/10 p-4 bg-white/[0.02]">
+        <div class="flex flex-wrap items-center justify-between gap-2 mb-3 text-xs">
+          <span class="font-semibold text-white">Weekly Breakdown Chart</span>
+          <div class="flex items-center gap-3 text-slate-400">
+            <span class="inline-flex items-center gap-1"><span class="w-2.5 h-2.5 rounded-sm bg-slate-600"></span>Active</span>
+            <span class="inline-flex items-center gap-1"><span class="w-2.5 h-2.5 rounded-sm" style="background: var(--accent, #00C4C4);"></span>Idle Dim</span>
+            <span class="inline-flex items-center gap-1"><span class="w-2.5 h-2.5 rounded-sm bg-amber-400"></span>Manual</span>
+            <span class="inline-flex items-center gap-1"><span class="w-2.5 h-2.5 rounded-sm bg-indigo-400"></span>Blackout</span>
+          </div>
+        </div>
+        <div id="detailedBars" class="flex items-end justify-between gap-3 h-40 px-2 pt-2"></div>
+      </div>
+      <div class="rounded-lg border border-white/10 overflow-hidden">
+        <table class="oled-table">
+          <thead><tr><th>Day</th><th class="text-right">Active</th><th class="text-right">Idle Dim</th><th class="text-right">Manual</th><th class="text-right">Blackout</th><th class="text-right">Dim %</th><th class="text-right">Triggers</th><th class="text-right">Wakes</th><th class="text-right">Longest</th></tr></thead>
+          <tbody id="detailedRows"></tbody>
+        </table>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- Floating Tooltip Bubble -->
+<div id="floatTip" role="tooltip"></div>
+
+<!-- Toast Feedback -->
+<div id="toast" class="fixed bottom-5 right-5 z-50 px-3.5 py-2 rounded-lg text-xs font-medium shadow-xl transition-all duration-200 opacity-0 translate-y-2 pointer-events-none" style="background: #131824; color: #F8FAFC; border: 1px solid rgba(0,196,196,0.45);"></div>
+
+<script>
+const TABS = [
+  { id: "mon1", label: "Monitor 1" },
+  { id: "mon2", label: "Monitor 2" },
+  { id: "general", label: "General" },
+  { id: "presets", label: "Presets" },
+  { id: "automation", label: "Automation" },
+  { id: "hotkeys", label: "Hotkeys" },
+  { id: "browser", label: "Browser" },
+  { id: "zones", label: "Zones" },
+  { id: "care", label: "OLED Care", alert: true },
+  { id: "stats", label: "Stats" },
+  { id: "about", label: "Help / About" }
+];
+
+const RELEASE_NOTES = [
+  {
+    ver: "2.4.2", date: "Latest", items: [
+      ["New", "Taskbar Sliders (#30): Added configurable Hover Delay (0–5000 ms, default 350 ms) and Fade Speed (0–2000 ms, default 450 ms) sliders under Settings → OLED Care → Taskbar."],
+      ["New", "Verified Updates: Built-in updater now checks a cryptographic signature before installing a new release."],
+      ["Fixes", "Audio & Discord Detection (#29): Fixed video detection on secondary audio outputs, resolved dim flicker, and keeps displays awake during Discord video and screen sharing."],
+      ["Fixes", "Taskbar 0 ms Delay (#30): Fixed an edge case where a 0 ms hover delay failed to undim while hovering, and prevented division-by-zero when fade speed is 0 ms."],
+      ["Fixes", "Stability Audit: Fixed Windows API 32/64-bit compatibility issues, improved multi-monitor layout handling and HDR detection accuracy."],
+      ["Fixes", "Live Status Panel: Live streams now display cleanly as \"Live Stream\" and clearly name the Never Dim app keeping the screen awake."],
+      ["Improvements", "Automation Cleanup: Refined automation reliability and cleanup behavior."]
+    ]
+  },
+  {
+    ver: "2.4.1", date: "Previous", items: [
+      ["New", "Always-On Browser Toolbar Dimming: Setting Browser Dimmer idle timer to 0 keeps the toolbar permanently dimmed."],
+      ["New", "G-Sync Status & Countdown: Added a live G-Sync status badge and restoration timer in the Automation tab."],
+      ["Fixes", "Unresponsive Mouse Clicks: Fixed mouse clicks occasionally failing to register in Visual Studio, Unity, or on the taskbar."],
+      ["Fixes", "Peek (Hold) Hotkey: Fixed Peek flashing and re-dimming instead of holding all monitors undimmed."],
+      ["Fixes", "Cursor Hiding in Competitive Games: Fixed cursor staying visible while dimmed/blacked out during a competitive game."],
+      ["Performance", "Lower Idle & UI Overhead: Removed unused background timers and unnecessary control redraws on mouse movement."],
+      ["Improvements", "More Accurate Pixel Refresh Timer: Only full blackout (100%) counts toward screen-off maintenance time."]
+    ]
+  },
+  {
+    ver: "2.4.0", date: "Major", items: [
+      ["New", "Vertical Toolbars & Sidebars in Browser Dimming: Support for dimming vertical tabs and sidebars."],
+      ["New", "Keep Taskbar Dimmed on Hover: Toggle in OLED Care to disable hover-to-undim."],
+      ["New", "Window State Rules for Custom Zones: Filter zones by Windowed, Maximized, Fullscreen, or All."],
+      ["Fixes", "Free-Spin / Rapid Scroll Hotkey Warning: Fixed AutoHotkey runaway-hotkey popup on high-speed scroll wheels."],
+      ["Fixes", "Taskbar Auto-Hide Support for Darken Style: Overlay fades smoothly with Windows taskbar auto-hide."],
+      ["Performance", "Reduced Media Detection Memory & Thread Usage: Reused a single Windows media session manager (~50 MB flat RAM)."],
+      ["Improvements", "Hide Custom Zones While Dragging: Smoothly fades out zones during window drag."]
+    ]
+  },
+  {
+    ver: "2.3.1", date: "Patch", items: [
+      ["Fixes", "Missing Browsers in Browsers Tab: Fixed Yandex Browser and newly added browsers not appearing."],
+      ["Fixes", "Custom Zone Scaling Across Window Modes: Fixed scaling when switching between Windowed, Maximized, and Fullscreen."]
+    ]
+  },
+  {
+    ver: "2.3.0", date: "Major", items: [
+      ["New", "Per-Monitor Browser Dimming & Custom Zones: Configure independently per display."],
+      ["New", "Multi-Zone Selection & Per-Zone Controls: Exclusive Dim Level, Fade Speed, Blackout toggle, edge feathering, and re-dim delay."],
+      ["New", "Mouse Scroll Activity & Wake: Scrolling resets idle timers and wakes dimmed screens."],
+      ["New", "Wake All Monitors on Input: Optional simultaneous wake across all connected displays."],
+      ["New", "All-Monitors Dim / Blackout Hotkey & Hide Tray Icon Mode."],
+      ["Improvements", "Collapsible Zones Table with App Icons."]
+    ]
+  },
+  {
+    ver: "2.2.0", date: "Major", items: [
+      ["New", "Live Tray Icon & Countdown Tooltip: Reflects Active, Gentle Dim, Dimmed, Paused, and Never Dim states."],
+      ["New", "Stats Graph View & CSV Export: Interactive usage chart and one-click CSV export."],
+      ["New", "Peek Hotkey: Hold to temporarily undim all screens for a quick glance."],
+      ["New", "Meeting & Screen-Share Detection: Teams, Zoom, Discord, and OBS automatically stay awake."],
+      ["New", "Settings Export / Import & Per-Tab Reset."],
+      ["New", "Custom Zones — Invert & Per-Edge Offsets."],
+      ["Improvements", "Revamped Live Status with Executable Icons & Gentle Dim Indicator."]
+    ]
+  },
+  {
+    ver: "2.1.4", date: "Patch", items: [
+      ["New", "Windows 11 24H2+ HDR API Support: Auto Color Management (WCG) is no longer misread as HDR."],
+      ["New", "Secondary Monitor Cursor Hiding."],
+      ["Fixes", "Idle Timer & Wake Resets: Switched tracking to A_TimeIdlePhysical."],
+      ["Fixes", "Multi-Monitor Backdrop Dragging: Switches theme cleanly across displays."],
+      ["Performance", "Faster Game Polling (250 ms) & Non-Blocking Browser UIA."]
+    ]
+  },
+  {
+    ver: "2.1.0", date: "Major", items: [
+      ["New", "Backdrop Themes: Mica, Mica Alt, and Acrylic window backdrops."],
+      ["New", "Frameless Unified UI & Dynamic Controls."],
+      ["New", "Timed Dimming Pause Presets (5m / 15m / 30m / 1h)."],
+      ["Improvements", "Live Status Countdown Warning: Seconds turn red at ≤ 3 s."]
+    ]
+  },
+  {
+    ver: "2.0.0", date: "Major", items: [
+      ["New", "Revamped Settings UI & Animations."],
+      ["New", "Custom App Dimming Zones & Windows Taskbar Dimming."],
+      ["New", "Context-Aware Never Dim Manager with Per-App Window State Rules."],
+      ["New", "Per-Monitor Wake Modes & Gentle Pre-Dim Stage."],
+      ["New", "Custom Theme & Accent Color Picker with Screen Eyedropper."]
+    ]
+  }
+];
+
+const state = {
+  appMode: "settings",
+  tab: "mon1",
+  dirty: false,
+  dark: true,
+  accent: "#00C4C4",
+  customBg: "",
+  backdrop: "micaalt",
+  simRunning: true,
+  simElapsed: 5,
+  mon1: {
+    auto: true, wake: "Click", wakeAll: false,
+    hdrSdr: true, autoSdrComp: false, isHdr: false,
+    sdrDesk: 18, sdrNorm: 35, sdrComp: 90, sdrPause: 10,
+    hdrDesk: 15, hdrNorm: 23, hdrComp: 23, hdrPause: 10,
+    sdrDim: 100, hdrDim: 100, fade: 757, gentle: true
+  },
+  mon2: {
+    auto: true, wake: "Move / Click", wakeAll: false,
+    hdrSdr: false, autoSdrComp: false, isHdr: false,
+    sdrDesk: 20, sdrNorm: 15, sdrComp: 8, sdrPause: 10,
+    hdrDesk: 15, hdrNorm: 5, hdrComp: 5, hdrPause: 10,
+    sdrDim: 73, hdrDim: 73, fade: 653, gentle: false
+  },
+  general: {
+    startWin: true, startMin: true, runAdmin: false, hideTray: false,
+    shareNever: true,
+    tray: [
+      { id: "presets", name: "Presets", keep: true },
+      { id: "pause", name: "Pause Dimming", keep: true },
+      { id: "auto_dim", name: "Auto Dim", keep: true },
+      { id: "blackout", name: "Blackout Monitor 1", keep: true },
+      { id: "sec_dim", name: "Dim Monitor 2", keep: true },
+      { id: "desk_hide", name: "Hide Cursor / Desktop Icons", keep: true },
+      { id: "hdr_toggle", name: "Toggle HDR / SDR — SDR On", keep: true },
+      { id: "hdr_sdr", name: "Separate HDR/SDR Profiles", keep: false },
+      { id: "refresh", name: "Mark Pixel Refreshed", keep: true }
+    ],
+    traySel: 0,
+    compGames: ["RainbowSix.exe"],
+    players: "mpc-hc64.exe, mpc-hc.exe, mpc-be64.exe, stremio.exe, vlc.exe, mpv.exe, potplayermini64.exe, kodi.exe, plex.exe",
+    browsers: "chrome.exe, msedge.exe, firefox.exe, brave.exe, opera.exe, vivaldi.exe, browser.exe, zen.exe, arc.exe, librewolf.exe, waterfox.exe",
+    neverDim: ["obs64.exe:B", "Zoom.exe:F"]
+  },
+  presets: {
+    sel: 0,
+    pinned: -1,
+    list: [
+      { name: "Meetings & Calls", enabled: true, apps: ["Teams.exe", "Zoom.exe"], fgOnly: false, neverDim: true, m1s: 0, m1d: 0, m2s: 0, m2d: 0, desk: 0, tbHide: false },
+      { name: "Reading Mode", enabled: true, apps: ["Acrobat.exe", "SumatraPDF.exe"], fgOnly: true, neverDim: false, m1s: 120, m1d: 60, m2s: 30, m2d: 80, desk: 10, tbHide: true },
+      { name: "Creative Studio", enabled: false, apps: ["Photoshop.exe", "Resolve.exe"], fgOnly: true, neverDim: false, m1s: 90, m1d: 50, m2s: 45, m2d: 70, desk: 15, tbHide: false }
+    ]
+  },
+  automation: {
+    enabled: true, gsync: true, gsyncOn: true,
+    npi: "C:\\Tools\\NVIDIAProfileInspector\\nvidiaProfileInspector.exe",
+    nipOff: "C:\\Tools\\Profiles\\GSync_OFF.nip",
+    nipOn: "C:\\Tools\\Profiles\\GSync_ON.nip",
+    delay: 5,
+    selGame: 0,
+    games: [
+      { name: "RainbowSix.exe", apps: ["WallpaperEngine.exe", "RGBFusion.exe"] },
+      { name: "Valorant.exe", apps: ["Discord.exe"] }
+    ]
+  },
+  hotkeys: {
+    capturing: null,
+    mon1: "Insert", mon2: "PgUp",
+    openSettings: "", cursorRestore: "", diagnostics: "", devReload: "", peek: "F10", toggleAll: ""
+  },
+  browser: {
+    enabled: true, delay: 4, fallbackH: 90, forceFallback: false,
+    videoOnly: false, dimSidebars: true,
+    dim: 78, fade: 350, monAware: true, perBrowser: false,
+    feather: 0, monitor: "All Monitors",
+    overrides: [
+      { name: "brave.exe", h: 80, fe: 0, sl: 0, sr: 0 },
+      { name: "zen.exe", h: 42, fe: 4, sl: 220, sr: 0 }
+    ]
+  },
+  zones: {
+    enabled: true, selApp: "explorer.exe", appOn: true, selZone: 0,
+    dim: 60, fade: 391, monitor: "All Monitors",
+    list: [
+      { name: "Explorer Ribbon Dim", app: "explorer.exe", shape: "Rectangle", dim: 60, gl: 0, gr: 0, gt: 0, gb: 0, feL: 0, feR: 0, feT: 0, feB: 0, inv: false, scale: false, pin: false, offL: 0, offR: 0, offT: 0, offB: 0, hover: true, delay: 2, on: true },
+      { name: "Chat Sidebar", app: "explorer.exe", shape: "Rectangle", dim: 75, gl: 0, gr: 4, gt: 0, gb: 0, feL: 6, feR: 0, feT: 0, feB: 0, inv: false, scale: true, pin: true, offL: 0, offR: 260, offT: 44, offB: 0, hover: true, delay: 3, on: true }
+    ]
+  },
+  care: {
+    deskHide: true, cursorHide: true, deskIdle: 3,
+    refreshRem: true, days: 7, hours: 0, mins: 0, alertStyle: "Popup",
+    popupSound: "Calm Rise", popupMon: "Monitor 2 (GFT27DB)", activeTime: "15h 58m 14s",
+    longIdle: false, longMin: 10, liAll: false, li1: true, li2: true,
+    dimSoundOn: false, dimSound: "Gentle Bell", wakeSoundOn: false, wakeSound: "Calm Rise",
+    vol: 2,
+    tbarDim: true, tbarAutoHide: false, tbarKeepHover: false, tbarLevel: 45, tbarHoverDelay: 350, tbarFade: 450, tbarMon: "Monitor 1 (Primary)"
+  },
+  stats: { period: "This Week (Mon–Sun)", monitor: "Monitor 1 (Primary)" },
+  about: { autoCheck: true, filter: "All" },
+  rn: { search: "", filter: "All", verJump: "All" },
+  ab: { mode: "minor", customVer: "2.4.3", keepOld: true, writeSrc: false }
+};
+
+function hexToRgb(hex) {
+  const c = hex.replace("#", "");
+  const n = parseInt(c, 16);
+  return `${(n >> 16) & 255}, ${(n >> 8) & 255}, ${n & 255}`;
+}
+function isLightColor(hex) {
+  const c = hex.replace("#", "");
+  const r = parseInt(c.slice(0,2),16), g = parseInt(c.slice(2,4),16), b = parseInt(c.slice(4,6),16);
+  return (0.299*r + 0.587*g + 0.114*b) > 155;
+}
+function setTip(text) {
+  // Footer no longer shows static hover-prompt text; tooltips float cleanly near the hovered control.
+}
+function syncFooterUpdateBanner() {
+  const wrap = document.getElementById("footerUpdateWrap");
+  if (!wrap) return;
+  wrap.classList.toggle("hidden", !state.about.autoCheck);
+  wrap.classList.toggle("inline-flex", !!state.about.autoCheck);
+}
+function showToast(msg) {
+  const el = document.getElementById("toast");
+  el.textContent = msg;
+  el.classList.remove("opacity-0", "translate-y-2");
+  clearTimeout(showToast._t);
+  showToast._t = setTimeout(() => el.classList.add("opacity-0", "translate-y-2"), 2200);
+}
+function markDirty() {
+  state.dirty = true;
+  const db = document.getElementById("dirtyBadge");
+  db.classList.remove("hidden");
+  db.classList.add("inline-flex");
+  document.getElementById("btnApply").classList.add("primary");
+}
+function clearDirty() {
+  state.dirty = false;
+  const db = document.getElementById("dirtyBadge");
+  db.classList.add("hidden");
+  db.classList.remove("inline-flex");
+  document.getElementById("btnApply").classList.remove("primary");
+}
+function mixHex(hexA, hexB, t) {
+  const a = hexA.replace("#", ""), b = hexB.replace("#", "");
+  const ar = parseInt(a.slice(0,2),16), ag = parseInt(a.slice(2,4),16), ab = parseInt(a.slice(4,6),16);
+  const br = parseInt(b.slice(0,2),16), bg = parseInt(b.slice(2,4),16), bb = parseInt(b.slice(4,6),16);
+  const r = Math.round(ar + (br - ar) * t);
+  const g = Math.round(ag + (bg - ag) * t);
+  const bl = Math.round(ab + (bb - ab) * t);
+  return `#${[r,g,bl].map(v => Math.max(0, Math.min(255, v)).toString(16).padStart(2, "0")).join("")}`;
+}
+
+function applyWindowTheme() {
+  document.querySelectorAll(".oled-win").forEach(win => {
+    const useCustom = !!state.customBg;
+    const customIsLight = useCustom ? isLightColor(state.customBg) : !state.dark;
+    win.classList.toggle("light", customIsLight);
+    win.classList.remove("backdrop-mica", "backdrop-micaalt", "backdrop-acrylic");
+
+    const surfaceVars = ["--win-bg","--win-surface","--win-surface-2","--win-input","--win-toggle-off","--win-text","--win-muted","--win-dim","--win-border","--win-border-soft","--win-border-strong","--win-hover"];
+    if (useCustom) {
+      const base = state.customBg;
+      win.style.background = base;
+      if (customIsLight) {
+        // Light custom color: deeper muted shades for surfaces/inputs + crisp dark text
+        win.style.setProperty("--win-bg", base);
+        win.style.setProperty("--win-surface", mixHex(base, "#FFFFFF", 0.36));
+        win.style.setProperty("--win-surface-2", mixHex(base, "#0F172A", 0.08));
+        win.style.setProperty("--win-input", mixHex(base, "#FFFFFF", 0.55));
+        win.style.setProperty("--win-toggle-off", mixHex(base, "#0F172A", 0.22));
+        win.style.setProperty("--win-text", "#0F172A");
+        win.style.setProperty("--win-muted", mixHex(base, "#0F172A", 0.68));
+        win.style.setProperty("--win-dim", mixHex(base, "#0F172A", 0.50));
+        win.style.setProperty("--win-border", "rgba(15, 23, 42, 0.16)");
+        win.style.setProperty("--win-border-soft", "rgba(15, 23, 42, 0.09)");
+        win.style.setProperty("--win-border-strong", "rgba(15, 23, 42, 0.26)");
+        win.style.setProperty("--win-hover", "rgba(15, 23, 42, 0.06)");
+      } else {
+        // Dark custom color: subtly brighter tinted shades for boxes/buttons + recessed inputs + crisp light text
+        win.style.setProperty("--win-bg", base);
+        win.style.setProperty("--win-surface", mixHex(base, "#FFFFFF", 0.06));
+        win.style.setProperty("--win-surface-2", mixHex(base, "#FFFFFF", 0.11));
+        win.style.setProperty("--win-input", mixHex(base, "#000000", 0.26));
+        win.style.setProperty("--win-toggle-off", mixHex(base, "#FFFFFF", 0.20));
+        win.style.setProperty("--win-text", "#F4F7FC");
+        win.style.setProperty("--win-muted", mixHex(base, "#FFFFFF", 0.68));
+        win.style.setProperty("--win-dim", mixHex(base, "#FFFFFF", 0.48));
+        win.style.setProperty("--win-border", "rgba(255, 255, 255, 0.15)");
+        win.style.setProperty("--win-border-soft", "rgba(255, 255, 255, 0.09)");
+        win.style.setProperty("--win-border-strong", "rgba(255, 255, 255, 0.24)");
+        win.style.setProperty("--win-hover", "rgba(255, 255, 255, 0.07)");
+      }
+    } else {
+      surfaceVars.forEach(v => win.style.removeProperty(v));
+      win.style.background = "";
+      if (state.dark && state.backdrop !== "none") {
+        win.classList.add("backdrop-" + state.backdrop);
+      }
+    }
+    win.style.setProperty("--accent", state.accent);
+    win.style.setProperty("--accent-rgb", hexToRgb(state.accent));
+    win.style.setProperty("--accent-soft", `rgba(${hexToRgb(state.accent)}, 0.16)`);
+    win.style.setProperty("--accent-text", isLightColor(state.accent) ? "#041315" : "#FFFFFF");
+  });
+  document.getElementById("customAccentPicker").value = state.accent;
+  const bgPick = document.getElementById("customBgPicker");
+  if (bgPick) bgPick.value = state.customBg || (state.dark ? "#0D0F16" : "#F1F4F9");
+}
+function triggerDimPreview(pct, labelText) {
+  const ov = document.getElementById("dimPreview");
+  const lb = document.getElementById("dimPreviewLabel");
+  lb.textContent = `${labelText} (${pct}%) — Restores in 3s`;
+  ov.style.background = `rgba(0,0,0,${Math.max(0.22, pct / 100)})`;
+  ov.classList.add("show");
+  clearTimeout(triggerDimPreview._t);
+  triggerDimPreview._t = setTimeout(() => ov.classList.remove("show"), 2600);
+}
+
+function sw(on, attr, label, tip) {
+  return `
+    <label class="inline-flex items-center gap-2.5 cursor-pointer select-none" data-tip="${tip || ""}">
+      <span class="oled-switch ${on ? "on" : ""}" role="switch" aria-checked="${on}" ${attr}></span>
+      ${label ? `<span class="text-xs font-medium text-[var(--win-text)]">${label}</span>` : ""}
+    </label>`;
+}
+function numStepper(val, min, max, bindAttr, disabled, sm) {
+  return `
+    <span class="num-wrap ${sm ? "sm" : ""} ${disabled ? "disabled" : ""}">
+      <input type="number" min="${min}" max="${max}" value="${val}" ${bindAttr} ${disabled ? "disabled" : ""} />
+      <span class="num-arrows">
+        <button type="button" data-step="1" tabindex="-1" title="Increase">▲</button>
+        <button type="button" data-step="-1" tabindex="-1" title="Decrease">▼</button>
+      </span>
+    </span>`;
+}
+function sliderStyle(val, min, max) {
+  const pct = ((val - min) / (max - min)) * 100;
+  return `background: linear-gradient(90deg, var(--accent) 0%, var(--accent) ${pct}%, var(--win-toggle-off) ${pct}%, var(--win-toggle-off) 100%);`;
+}
+function rangeWithBubble(val, min, max, path, unit) {
+  const pct = ((val - min) / (max - min)) * 100;
+  return `
+    <span class="range-box">
+      <input type="range" min="${min}" max="${max}" value="${val}" class="oled-range" style="${sliderStyle(val,min,max)}" data-range="${path}" data-unit="${unit}" />
+      <span class="range-bubble" style="left:${pct}%;">${val}${unit}</span>
+    </span>`;
+}
+
+function positionTabGlide() {
+  const strip = document.getElementById("tabStrip");
+  const glide = document.getElementById("tabGlide");
+  const activeBtn = strip.querySelector(".oled-tab.active");
+  if (!glide || !activeBtn) return;
+  glide.style.width = activeBtn.offsetWidth + "px";
+  glide.style.transform = `translateX(${activeBtn.offsetLeft}px)`;
+}
+
+function renderTabs() {
+  const strip = document.getElementById("tabStrip");
+  if (!document.getElementById("tabGlide")) {
+    strip.innerHTML = `<div id="tabGlide"></div>` + TABS.map(t => `
+      <button class="oled-tab ${state.tab === t.id ? "active" : ""}" data-tab="${t.id}">
+        ${t.alert ? `<span class="inline-block w-1.5 h-1.5 rounded-full bg-red-500"></span>` : ""}
+        ${t.label}
+      </button>
+    `).join("");
+    strip.querySelectorAll("[data-tab]").forEach(b => {
+      b.onclick = () => {
+        if (state.tab === b.dataset.tab) return;
+        state.tab = b.dataset.tab;
+        strip.querySelectorAll("[data-tab]").forEach(x => x.classList.toggle("active", x.dataset.tab === state.tab));
+        positionTabGlide();
+        renderBody(false);
+        updateFooterMonitor();
+      };
+    });
+  } else {
+    strip.querySelectorAll("[data-tab]").forEach(x => x.classList.toggle("active", x.dataset.tab === state.tab));
+  }
+  requestAnimationFrame(positionTabGlide);
+}
+window.addEventListener("resize", positionTabGlide);
+
+function updateFooterMonitor() {
+  const info = document.getElementById("footerInfo");
+  if (state.tab === "mon1") info.textContent = "Monitor 1 (Primary): DQO27360 — 2560×1440 @ 360 Hz";
+  else if (state.tab === "mon2") info.textContent = "Monitor 2: GFT27DB — 2560×1440 @ 165 Hz";
+  else info.textContent = "2 Monitors Connected · Primary: Monitor 1 · Preset: None (Normal Settings)";
+}
+
+function renderMonitorTab(key, title, modelLabel, isPrimary) {
+  const m = state[key];
+  const delayActive = m.hdrSdr && m.isHdr ? m.hdrDesk : m.sdrDesk;
+  const elapsed = delayActive > 0 ? (state.simElapsed % delayActive) : 0;
+  const remain = delayActive > 0 ? (delayActive - elapsed) : 0;
+  const remainPct = delayActive > 0 ? Math.max(0, Math.min(100, Math.round((remain / delayActive) * 100))) : 0;
+  const isRed = remain <= 3 && m.auto && delayActive > 0;
+  const isGentle = m.gentle && remain <= 5 && m.auto && delayActive > 0;
+  const activeDim = (m.hdrSdr && m.isHdr) ? m.hdrDim : m.sdrDim;
+
+  return `
+  <div class="tab-panel-anim space-y-2.5">
+    <!-- Master Row -->
+    <div class="flex flex-wrap items-center justify-between gap-2 px-0.5 py-0.5">
+      ${sw(m.auto, `data-bind="${key}.auto" data-rerender="1"`, `<span class="font-semibold text-[13px]">Auto Dim ${isPrimary ? "" : title + " "}When Idle</span> <span class="font-normal text-[var(--win-muted)]">(Off = Manual Only)</span>`, `Master toggle for automatic idle dimming on ${title}.`)}
+      <div class="flex items-center gap-4 text-xs">
+        <label class="flex items-center gap-2 text-[var(--win-muted)]" data-tip="Choose what input wakes this monitor when dimmed.">
+          Wake
+          <select class="oled-select" data-bind="${key}.wake">
+            ${["Move / Click", "Move", "Click", "Scroll"].map(v => `<option ${m.wake===v?"selected":""}>${v}</option>`).join("")}
+          </select>
+        </label>
+        ${sw(m.wakeAll, `data-bind="${key}.wakeAll"`, "Wake All", "Wake all connected monitors together on input.")}
+      </div>
+    </div>
+
+    <!-- HDR & Display Mode -->
+    <fieldset class="oled-sec space-y-2.5">
+      <legend>HDR &amp; Display Mode</legend>
+      <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+        ${sw(m.hdrSdr, `data-bind="${key}.hdrSdr" data-rerender="1"`, "Separate HDR / SDR Profiles", "Uses independent idle delays and dim levels depending on whether HDR is On or Off.")}
+        ${sw(m.autoSdrComp, `data-bind="${key}.autoSdrComp"`, "Auto-SDR in Competitive Games", "Automatically switches this display from HDR to SDR when a competitive game starts.")}
+      </div>
+      <div class="flex flex-wrap items-center justify-between gap-3 pt-0.5">
+        <div class="flex items-center gap-3">
+          <div class="sdr-hdr-seg" data-tip="Toggle live output mode between SDR and HDR.">
+            <button class="${!m.isHdr?"active-sdr":""}" data-sdrhdr="${key}:0">SDR</button>
+            <button class="${m.isHdr?"active-hdr":""}" data-sdrhdr="${key}:1">HDR</button>
+          </div>
+          <span class="text-xs text-[var(--win-muted)]">${title} Output is <strong class="text-[var(--win-text)]">${m.isHdr ? "HDR" : "SDR"}</strong>${!isPrimary ? " · Game Carryover Active" : ""}</span>
+        </div>
+        <span class="text-xs text-[var(--win-dim)] font-mono">${modelLabel}</span>
+      </div>
+    </fieldset>
+
+    <!-- SDR Idle Delay (Strictly symmetrical 2x2 grid) -->
+    <fieldset data-mon-auto="${key}" class="oled-sec ${!m.auto ? "disabled-card" : ""}">
+      <legend>${m.hdrSdr ? "SDR Idle Delay" : "Idle Delay"} <span class="sub">(0 = Disabled)</span></legend>
+      <div class="grid grid-cols-1 sm:grid-cols-2 gap-x-10 gap-y-2.5">
+        ${[
+          ["sdrDesk", "Desktop (s)", "Idle delay on Windows Desktop, browser, or regular apps."],
+          ["sdrNorm", "Standard Game (s)", "Idle delay while playing a standard fullscreen or borderless game."],
+          ["sdrComp", "Competitive Game (s)", "Idle delay while a game in your Competitive Games list is running."],
+          ["sdrPause", "Paused Video (s)", "Idle delay when a video player or browser video is paused."]
+        ].map(([f, lbl, tip]) => `
+          <div class="flex items-center justify-between gap-3" data-tip="${tip}">
+            <span class="text-xs text-[var(--win-muted)]">${lbl}</span>
+            ${numStepper(m[f], 0, 3600, `data-bind="${key}.${f}"`, !m.auto)}
+          </div>
+        `).join("")}
+      </div>
+    </fieldset>
+
+    <!-- HDR Idle Delay (Smoothly collapses) -->
+    <div data-mon-hdr="${key}" class="collapsible ${m.hdrSdr ? "" : "collapsed"}">
+      <fieldset data-mon-auto="${key}" class="oled-sec ${!m.auto ? "disabled-card" : ""}">
+        <legend>HDR Idle Delay <span class="sub">(0 = Disabled)</span></legend>
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-x-10 gap-y-2.5">
+          ${[
+            ["hdrDesk", "Desktop (s)"],
+            ["hdrNorm", "Standard Game (s)"],
+            ["hdrComp", "Competitive Game (s)"],
+            ["hdrPause", "Paused Video (s)"]
+          ].map(([f, lbl]) => `
+            <div class="flex items-center justify-between gap-3">
+              <span class="text-xs text-[var(--win-muted)]">${lbl}</span>
+              ${numStepper(m[f], 0, 3600, `data-bind="${key}.${f}"`, !m.auto)}
+            </div>
+          `).join("")}
+        </div>
+      </fieldset>
+    </div>
+
+    <!-- Dim Level & Fade Speed (Aligned 4-column axis!) -->
+    <fieldset class="oled-sec space-y-2.5">
+      <legend>Dim Level &amp; Fade Speed <span class="sub">(0% = Disabled)</span></legend>
+      <div class="space-y-2.5">
+        <div class="dim-col-right" data-tip="Screen darkness when idle. 100% = pure #000000 pixel-off blackout.">
+          <span class="text-xs text-[var(--win-muted)]">${m.hdrSdr ? "SDR Dim Level" : "Dim Level"}</span>
+          ${rangeWithBubble(m.sdrDim, 0, 100, `${key}.sdrDim`, "%")}
+          <span id="val_${key}_sdrDim" class="text-xs font-mono tabular-nums text-right">${m.sdrDim}%</span>
+          ${sw(m.sdrDim === 100, `data-blackout="${key}.sdrDim"`, "Blackout", "Quick toggle to set 100% pure black (#000000).")}
+        </div>
+        <div data-mon-hdr="${key}" class="collapsible ${m.hdrSdr ? "" : "collapsed"}">
+          <div class="dim-col-right pt-0.5" data-tip="Dim level used while this monitor outputs HDR.">
+            <span class="text-xs text-[var(--win-muted)]">HDR Dim Level</span>
+            ${rangeWithBubble(m.hdrDim, 0, 100, `${key}.hdrDim`, "%")}
+            <span id="val_${key}_hdrDim" class="text-xs font-mono tabular-nums text-right">${m.hdrDim}%</span>
+            ${sw(m.hdrDim === 100, `data-blackout="${key}.hdrDim"`, "Blackout", "Quick toggle to set HDR dim level to 100%.")}
+          </div>
+        </div>
+        <div class="sec-divider pt-2.5 dim-col-right" data-tip="Fade animation duration in milliseconds (0 = instant).">
+          <span class="text-xs text-[var(--win-muted)]">Fade Speed</span>
+          ${rangeWithBubble(m.fade, 0, 2000, `${key}.fade`, " ms")}
+          <span id="val_${key}_fade" class="text-xs font-mono tabular-nums text-right">${m.fade} ms</span>
+          ${sw(m.gentle, `data-bind="${key}.gentle"`, "Gentle Dim", "Subtle pre-dim heads-up stage before full dim or blackout.")}
+        </div>
+      </div>
+      <div class="sec-divider flex items-center justify-between pt-2.5">
+        <button class="oled-btn min-w-[120px]" data-action="testDim:${key}">Test Dim (3s)</button>
+        <button class="oled-btn min-w-[120px]" data-action="resetMon:${key}">Reset Defaults</button>
+      </div>
+    </fieldset>
+
+    <!-- Live Status (Aligned Grid + Mini Monitor Preview + Reverse Right->Left Countdown Bar) -->
+    <fieldset class="oled-sec">
+      <legend>
+        Live Status
+        <span class="inline-flex items-center gap-1.5 text-xs font-medium ml-1 ${isGentle ? "text-amber-400" : m.auto ? "text-emerald-400" : "text-[var(--win-dim)]"}">
+          <span class="w-1.5 h-1.5 rounded-full ${isGentle ? "bg-amber-400" : m.auto ? "bg-emerald-400" : "bg-slate-500"}"></span>
+          ${!m.auto ? "Manual Only" : isGentle ? "Gentle Dim" : "Active"}
+        </span>
+      </legend>
+      <div class="flex items-center gap-4">
+        <div class="hidden sm:flex flex-col items-center shrink-0">
+          <div class="relative w-20 h-12 rounded-[4px] overflow-hidden border transition-all duration-300" style="border-color: ${m.isHdr ? "rgba(245,158,11,0.55)" : "var(--win-border-strong)"}; background: linear-gradient(135deg, rgba(var(--accent-rgb),0.26), #161B2B);">
+            <div class="absolute inset-0 bg-black transition-opacity duration-500" style="opacity: ${!m.auto ? 0 : isGentle ? 0.35 : 0};"></div>
+            <div class="absolute bottom-1 left-1.5 right-1.5 h-1 rounded-full bg-white/25"></div>
+            <div class="absolute top-1 right-1 text-[9px] font-bold px-1 rounded" style="background: rgba(0,0,0,0.55); color:${m.isHdr ? "#FBBF24" : "#93C5FD"};">${m.isHdr ? "HDR" : "SDR"}</div>
+          </div>
+          <div class="w-6 h-1 bg-[var(--win-border-strong)] rounded-b mt-0.5"></div>
+          <div class="text-[10px] text-[var(--win-dim)] mt-0.5">${activeDim === 100 ? "Blackout" : `${activeDim}% Dim`}</div>
+        </div>
+
+        <div class="flex-1 min-w-0 space-y-2">
+          <div class="grid grid-cols-1 sm:grid-cols-2 gap-x-10 gap-y-1.5 text-xs">
+            <div class="flex items-center justify-between gap-2">
+              <span class="text-[var(--win-dim)]">Now</span>
+              <span class="font-medium inline-flex items-center gap-1.5"><span class="inline-block w-2 h-2 rounded-[2px]" style="background: var(--accent);"></span>Desktop · Explorer</span>
+            </div>
+            <div class="flex items-center justify-between gap-2">
+              <span class="text-[var(--win-dim)]">Dims After</span>
+              <span class="font-mono">${m.auto ? `${delayActive} s` : "Manual Only"}<span data-gentle-tag="${key}" class="inline-fade ${m.auto && m.gentle ? "" : "hidden-soft"}"> · Gentle</span></span>
+            </div>
+            <div class="flex items-center justify-between gap-2">
+              <span class="text-[var(--win-dim)]">State</span>
+              <span id="liveState_${key}" class="font-medium">${!m.auto ? "Idle Off" : isGentle ? "Gentle Dim" : "Active"}</span>
+            </div>
+            <div class="flex items-center justify-between gap-2">
+              <span class="text-[var(--win-dim)]">Dims In</span>
+              <span id="liveCountdown_${key}" class="font-mono tabular-nums font-semibold ${isRed ? "text-red-400" : ""}">${m.auto ? `${remain} s` : "—"}</span>
+            </div>
+          </div>
+          <div class="countdown-track" title="Drains from right to left until dim / blackout triggers">
+            <div id="liveBar_${key}" class="countdown-fill" style="width:${m.auto ? remainPct : 0}%; background:${isRed ? "var(--win-danger)" : isGentle ? "var(--win-warn)" : "var(--accent)"};"></div>
+          </div>
+        </div>
+      </div>
+    </fieldset>
+  </div>`;
+}
+
+function renderGeneralTab() {
+  const g = state.general;
+  return `
+  <div class="tab-panel-anim space-y-2.5">
+    <fieldset class="oled-sec">
+      <legend>Theme <span class="sub">· Accent ${state.accent.toUpperCase()}</span></legend>
+      <div class="flex flex-wrap items-center gap-2">
+        ${sw(state.dark, `data-action="toggleDark"`, "Dark Mode", "Switch between Dark and Light theme.")}
+        <label class="oled-btn cursor-pointer" data-tip="Pick a custom background color for the entire Settings window. Text & borders adapt automatically.">
+          Custom Color
+          <input type="color" id="genBgPicker" value="${state.customBg || (state.dark ? "#0D0F16" : "#F1F4F9")}" class="sr-only" />
+        </label>
+        <button class="oled-btn" data-action="toast:Eyedropper Active — Left-Click Any Pixel to Pick">Eyedropper</button>
+        <button class="oled-btn" data-action="cycleAccent">Accent ▾</button>
+        <button class="oled-btn ghost" data-action="resetTheme">Reset</button>
+        <select class="oled-select ml-auto min-w-[160px]" data-bind="backdrop" data-rerender="1" data-tip="Windows 11 (22H2+) window material behind Settings.">
+          ${[["none","Backdrop: None"],["mica","Backdrop: Mica"],["micaalt","Backdrop: Mica Alt"],["acrylic","Backdrop: Acrylic"]].map(([v,l])=>`<option value="${v}" ${state.backdrop===v?"selected":""}>${l}</option>`).join("")}
+        </select>
+      </div>
+    </fieldset>
+
+    <fieldset class="oled-sec">
+      <legend>Startup</legend>
+      <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+        ${sw(g.startWin, `data-bind="general.startWin"`, "Start With Windows", "Launch automatically when signing in to Windows.")}
+        ${sw(g.startMin, `data-bind="general.startMin"`, "Start Minimized", "Start silently in the system tray.")}
+        ${sw(g.runAdmin, `data-bind="general.runAdmin"`, "Run as Administrator", "Needed only to control elevated windows.")}
+        ${sw(g.hideTray, `data-bind="general.hideTray"`, "Hide Tray Icon", "Use Open Settings hotkey (Left Ctrl+Left Alt+S).")}
+      </div>
+    </fieldset>
+
+    <fieldset class="oled-sec">
+      <legend>Tray Menu Items <span class="sub">· Order &amp; Live Preview</span></legend>
+      <div class="grid grid-cols-1 lg:grid-cols-[1fr_112px_200px] gap-3 items-start">
+        <div class="rounded border border-[var(--win-border)] overflow-hidden">
+          <table class="oled-table">
+            <thead><tr><th class="w-20">State</th><th>Tray Item</th></tr></thead>
+            <tbody>
+              ${g.tray.map((item, idx) => `
+                <tr class="clickable ${g.traySel===idx?"sel":""}" data-traysel="${idx}">
+                  <td><span class="px-2 py-0.5 rounded-full text-xs ${item.keep?"bg-emerald-500/15 text-emerald-400":"bg-slate-500/15 text-[var(--win-dim)]"}">${item.keep?"Keep":"Hidden"}</span></td>
+                  <td>${item.name}</td>
+                </tr>
+              `).join("")}
+            </tbody>
+          </table>
+        </div>
+        <div class="flex lg:flex-col gap-1.5 shrink-0">
+          <button class="oled-btn w-full" data-action="trayUp">Move Up</button>
+          <button class="oled-btn w-full" data-action="trayDown">Move Down</button>
+          <button class="oled-btn w-full" data-action="trayToggle">Keep / Hide</button>
+          <button class="oled-btn w-full ghost" data-action="trayReset">Reset Order</button>
+        </div>
+        <div class="hidden lg:block">
+          <div class="text-[11px] text-[var(--win-dim)] mb-1">Interactive Tray Menu Preview</div>
+          <div class="tray-preview">
+            ${g.tray.filter(i=>i.keep).map(i => {
+              const checked = (i.id === "auto_dim" && state.mon1.auto) || (i.id === "hdr_sdr" && state.mon1.hdrSdr) || (i.id === "desk_hide" && state.care.deskHide);
+              const label = i.id === "hdr_toggle" ? `Toggle HDR / SDR — ${state.mon1.isHdr ? "HDR On" : "SDR On"}` : i.name;
+              return `<button type="button" data-trayclick="${i.id}" title="Click to test '${label}'"><span>${label}</span>${checked ? `<span class="tick">✓</span>` : ""}</button>`;
+            }).join("")}
+            <div class="border-t border-[var(--win-border)] my-1"></div>
+            <button type="button" data-trayclick="settings" class="opacity-80"><span>Settings</span></button>
+            <button type="button" data-trayclick="exit" class="opacity-80"><span>Exit</span></button>
+          </div>
+        </div>
+      </div>
+    </fieldset>
+
+    <div class="grid grid-cols-1 md:grid-cols-2 gap-2.5 items-stretch">
+      <fieldset class="oled-sec flex flex-col gap-2">
+        <legend>Competitive Games (.exe)</legend>
+        <div class="oled-scroll flex-1 min-h-[60px] max-h-[104px] overflow-y-auto rounded border border-[var(--win-border-soft)] p-2 flex flex-wrap content-start gap-1.5" style="background: rgba(0,0,0,0.12);">
+          ${g.compGames.map((c,i)=>`<span class="chip font-mono">${c} <span class="x" data-remchip="comp:${i}">×</span></span>`).join("")}
+        </div>
+        <div class="sec-divider pt-2 flex gap-1.5 mt-auto">
+          <input id="addCompInp" class="oled-input flex-1" placeholder="Add .exe (e.g. cs2.exe)" data-tip="Type an executable name and click Add to treat it as a competitive game." />
+          <button class="oled-btn min-w-[64px]" data-action="addComp">Add</button>
+        </div>
+      </fieldset>
+      <fieldset class="oled-sec flex flex-col gap-2">
+        <legend>Never Dim Apps (.exe)</legend>
+        <div class="oled-scroll flex-1 min-h-[60px] max-h-[104px] overflow-y-auto rounded border border-[var(--win-border-soft)] p-2 flex flex-wrap content-start gap-1.5" style="background: rgba(0,0,0,0.12);">
+          ${g.neverDim.length ? g.neverDim.map((c,i)=>`<span class="chip font-mono">${c} <span class="x" data-remchip="nd:${i}">×</span></span>`).join("") : `<span class="text-xs text-[var(--win-dim)]">No Exclusions</span>`}
+        </div>
+        <div class="flex items-center justify-end gap-1.5">
+          <button class="oled-btn !h-6 !px-2.5" data-action="toast:Opened Running Apps Picker">Choose...</button>
+          <button class="oled-btn ghost !h-6 !px-2.5" data-action="clearNeverDim">Reset</button>
+        </div>
+        <div class="sec-divider pt-2 mt-auto">
+          ${sw(g.shareNever, `data-bind="general.shareNever"`, "Never Dim During Screen Share / Live Stream", "Keeps screens awake during Discord Go Live, Teams, Zoom, and OBS.")}
+        </div>
+      </fieldset>
+    </div>
+
+    <fieldset class="oled-sec">
+      <legend>Video Players &amp; Browsers (.exe)</legend>
+      <div class="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
+        <label class="space-y-1"><span class="text-[var(--win-muted)]">Players</span><textarea class="oled-input w-full h-14 font-mono" data-bind="general.players">${g.players}</textarea></label>
+        <label class="space-y-1"><span class="text-[var(--win-muted)]">Browsers</span><textarea class="oled-input w-full h-14 font-mono" data-bind="general.browsers">${g.browsers}</textarea></label>
+      </div>
+    </fieldset>
+
+    <div class="grid grid-cols-2 sm:grid-cols-5 gap-2 pt-0.5">
+      ${["Open Config Folder","Back Up Now","Restore Backup","Export Settings","Import Settings"].map(b=>`<button class="oled-btn w-full" data-action="toast:${b}">${b}</button>`).join("")}
+    </div>
+  </div>`;
+}
+
+function renderPresetsTab() {
+  const p = state.presets;
+  const cur = p.list[p.sel];
+  const isPinned = p.pinned === p.sel;
+  return `
+  <div class="tab-panel-anim space-y-2.5">
+    <div class="flex flex-wrap items-center gap-2">
+      <span class="text-xs text-[var(--win-muted)]">Preset</span>
+      <select class="oled-select flex-1 min-w-[160px]" data-bind="presets.sel" data-rerender="1">
+        ${p.list.map((x,i)=>`<option value="${i}" ${p.sel===i?"selected":""}>${x.name} ${x.enabled?"":"(Off)"}</option>`).join("")}
+      </select>
+      <button class="oled-btn min-w-[78px]" data-action="toast:Create New Preset">New ▾</button>
+      <button class="oled-btn min-w-[82px]" data-action="toast:Duplicated Preset">Duplicate</button>
+      <button class="oled-btn danger min-w-[72px]" data-action="toast:Deleted Preset">Delete</button>
+      <button class="oled-btn min-w-[78px]" data-action="toast:Export / Import Presets">More ▾</button>
+    </div>
+    <div class="text-xs text-[var(--win-muted)] px-0.5">
+      Active Right Now: <strong class="text-[var(--win-text)]">${isPinned ? cur.name + " (Activated by Hand)" : "None (Normal Settings)"}</strong>
+    </div>
+
+    <fieldset class="oled-sec space-y-3">
+      <legend>Selected Preset</legend>
+      <div class="flex flex-wrap items-center gap-3">
+        <span class="text-xs text-[var(--win-muted)] w-12">Name</span>
+        <input class="oled-input flex-1" value="${cur.name}" data-presetfield="name" />
+        ${sw(cur.enabled, `data-presetfield="enabled"`, "Enabled", "Turn this preset on or off.")}
+      </div>
+      <div class="space-y-1.5">
+        <div class="text-xs text-[var(--win-muted)]">Apps That Activate This Preset <span class="text-[var(--win-dim)]">(First Matching Wins)</span></div>
+        <div class="flex flex-wrap gap-1.5">
+          ${cur.apps.map((a,i)=>`<span class="chip font-mono">${a} <span class="x" data-presetremapp="${i}">×</span></span>`).join("")}
+          <button class="oled-btn !h-6 !px-2" data-action="toast:Pick App or Browse .exe">+ Add App ▾</button>
+        </div>
+      </div>
+      <div class="flex flex-col gap-2 pt-0.5">
+        ${sw(cur.fgOnly, `data-presetfield="fgOnly"`, "Only While One of These Apps Is Focused")}
+        ${sw(cur.neverDim, `data-presetfield="neverDim"`, "Never Dim, Black Out, or Hide Anything While Active")}
+      </div>
+      <div class="sec-divider pt-3 space-y-2.5 ${cur.neverDim ? "opacity-45" : ""}">
+        <div class="text-xs text-[var(--win-dim)]">Overrides While Active (0 = Keep Normal Setting)</div>
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-x-10 gap-y-2.5 text-xs">
+          <div class="flex items-center justify-between"><span class="text-[var(--win-muted)]">Monitor 1 Delay (s)</span>${numStepper(cur.m1s, 0, 3600, `data-presetfield="m1s"`, cur.neverDim)}</div>
+          <div class="flex items-center justify-between"><span class="text-[var(--win-muted)]">Monitor 1 Dim %</span>${numStepper(cur.m1d, 0, 100, `data-presetfield="m1d"`, cur.neverDim)}</div>
+          <div class="flex items-center justify-between"><span class="text-[var(--win-muted)]">Monitors 2+ Delay (s)</span>${numStepper(cur.m2s, 0, 3600, `data-presetfield="m2s"`, cur.neverDim)}</div>
+          <div class="flex items-center justify-between"><span class="text-[var(--win-muted)]">Monitors 2+ Dim %</span>${numStepper(cur.m2d, 0, 100, `data-presetfield="m2d"`, cur.neverDim)}</div>
+          <div class="flex items-center justify-between"><span class="text-[var(--win-muted)]">Desktop Icons Idle (s)</span>${numStepper(cur.desk, 0, 3600, `data-presetfield="desk"`, cur.neverDim)}</div>
+          <div class="flex items-center">${sw(cur.tbHide, `data-presetfield="tbHide"`, "Hide the Taskbar While Active")}</div>
+        </div>
+      </div>
+      <div class="sec-divider grid grid-cols-2 sm:grid-cols-4 gap-2 pt-2.5">
+        <button class="oled-btn w-full" data-action="toast:Moved Preset Up">Move Up</button>
+        <button class="oled-btn w-full" data-action="toast:Moved Preset Down">Move Down</button>
+        <button class="oled-btn w-full ${isPinned?"primary":""}" data-action="presetPin">${isPinned ? "Stop Activating" : "Activate Now"}</button>
+        <button class="oled-btn w-full" data-action="presetResetOv">Reset Overrides</button>
+      </div>
+    </fieldset>
+  </div>`;
+}
+
+function renderAutomationTab() {
+  const a = state.automation;
+  const g = a.games[a.selGame] || { name: "", apps: [] };
+  return `
+  <div class="tab-panel-anim space-y-2.5">
+    <div class="flex flex-wrap items-center justify-between gap-2 px-0.5">
+      <div class="flex flex-col gap-2">
+        ${sw(a.enabled, `data-bind="automation.enabled" data-rerender="1"`, `<span class="font-semibold">Enable Game Automation</span>`)}
+        ${sw(a.gsync, `data-bind="automation.gsync" data-rerender="1"`, "Enable G-Sync Automation")}
+      </div>
+      <div class="text-right space-y-1">
+        <span class="inline-flex items-center gap-1.5 text-xs font-semibold px-2.5 py-1 rounded-full" style="background:${a.gsyncOn?"rgba(34,197,94,0.16)":"rgba(239,68,68,0.16)"}; color:${a.gsyncOn?"#4ADE80":"#F87171"}; border:1px solid ${a.gsyncOn?"rgba(34,197,94,0.35)":"rgba(239,68,68,0.35)"};">
+          <span class="w-1.5 h-1.5 rounded-full ${a.gsyncOn?"bg-emerald-400":"bg-red-400"}"></span>
+          G-Sync ${a.gsyncOn ? "ON" : "OFF"}
+        </span>
+        <div class="text-xs text-[var(--win-dim)]">Status: ${a.enabled ? "Watching Trigger Games" : "Disabled"}</div>
+      </div>
+    </div>
+
+    <fieldset class="oled-sec space-y-2 ${!a.enabled || !a.gsync ? "disabled-card" : ""}">
+      <legend>NVIDIA Profile Inspector &amp; G-Sync Profiles</legend>
+      ${[["NPI.exe","npi"],["G-Sync OFF","nipOff"],["G-Sync ON","nipOn"]].map(([lbl,k])=>`
+        <div class="grid grid-cols-[78px_1fr_88px] items-center gap-2 text-xs">
+          <span class="text-[var(--win-muted)]">${lbl}</span>
+          <input class="oled-input font-mono" value="${a[k]}" readonly />
+          <button class="oled-btn w-full" data-action="toast:Browse for ${lbl}">Browse...</button>
+        </div>
+      `).join("")}
+      <div class="flex items-center justify-between pt-1">
+        <span class="text-xs text-[var(--win-dim)]">Need .nip files? Export G-Sync OFF &amp; ON in NVPI.</span>
+        <button class="oled-btn !h-6 !px-2.5" data-action="toast:Opened NVPI Setup Guide">Setup Guide (?)</button>
+      </div>
+    </fieldset>
+
+    <div class="grid grid-cols-1 md:grid-cols-2 gap-2.5 ${!a.enabled ? "disabled-card" : ""}">
+      <fieldset class="oled-sec space-y-2">
+        <legend>Trigger Games ${a.gsync ? "<span class='sub'>(G-Sync OFF)</span>" : ""}</legend>
+        <div class="rounded border border-[var(--win-border)] overflow-hidden min-h-[120px]">
+          ${a.games.map((gm,i)=>`<div class="px-3 py-1.5 text-xs font-mono cursor-pointer border-b border-[var(--win-border-soft)] last:border-b-0 ${a.selGame===i?"bg-[var(--accent-soft)] font-semibold":""}" data-autgame="${i}">${gm.name}</div>`).join("")}
+        </div>
+        <div class="grid grid-cols-4 gap-1.5">
+          <button class="oled-btn !px-1" data-action="toast:Running Processes Picker">Running...</button>
+          <button class="oled-btn !px-1" data-action="toast:Add .exe">Add...</button>
+          <button class="oled-btn danger !px-1" data-action="toast:Removed Game">Remove</button>
+          <button class="oled-btn !px-1" data-action="toast:Cleared List">Reset</button>
+        </div>
+      </fieldset>
+      <fieldset class="oled-sec space-y-2">
+        <legend>Close on Start / Reopen on Exit</legend>
+        <div class="rounded border border-[var(--win-border)] overflow-hidden min-h-[120px]">
+          ${g.apps.map(ap=>`<div class="px-3 py-1.5 text-xs font-mono border-b border-[var(--win-border-soft)] last:border-b-0">${ap}</div>`).join("")}
+        </div>
+        <div class="grid grid-cols-4 gap-1.5">
+          <button class="oled-btn !px-1" data-action="toast:Pick Running App">Running...</button>
+          <button class="oled-btn !px-1" data-action="toast:Add .exe">Add...</button>
+          <button class="oled-btn danger !px-1" data-action="toast:Removed App">Remove</button>
+          <button class="oled-btn !px-1" data-action="toast:Cleared Apps">Reset</button>
+        </div>
+      </fieldset>
+    </div>
+
+    <fieldset class="oled-sec flex flex-wrap items-center justify-between gap-3">
+      <legend>Timing &amp; Manual Test</legend>
+      <label class="flex items-center gap-2 text-xs text-[var(--win-muted)]">
+        Switch Delay (s)
+        ${numStepper(a.delay, 0, 300, `data-bind="automation.delay"`, !a.enabled)}
+      </label>
+      <div class="flex items-center gap-2">
+        <button class="oled-btn min-w-[126px]" data-action="testGameMode">Test Game Mode</button>
+        <button class="oled-btn min-w-[126px]" data-action="testRestore">Test Restore</button>
+      </div>
+    </fieldset>
+  </div>`;
+}
+
+function renderHotkeysTab() {
+  const h = state.hotkeys;
+  const row = (id, label, val, def) => `
+    <div class="grid grid-cols-[150px_1fr_72px] items-center gap-3 text-xs">
+      <span class="text-[var(--win-muted)]">${label}</span>
+      <button class="oled-input text-left font-mono cursor-pointer ${h.capturing===id?"!border-[var(--accent)] ring-1 ring-[var(--accent)]":""}" data-capture="${id}">
+        ${h.capturing===id ? "Press Any Key Combo..." : (val || `<span class="text-[var(--win-dim)]">${def || "Off"}</span>`)}
+      </button>
+      <button class="oled-btn w-full" data-clearhk="${id}">Clear</button>
+    </div>`;
+  return `
+  <div class="tab-panel-anim space-y-2.5">
+    <fieldset class="oled-sec space-y-2">
+      <legend>Monitor 1 (Primary) — ${state.mon1.sdrDim===100?"Blackout (100%)":`Dim (${state.mon1.sdrDim}%)`}</legend>
+      ${row("mon1", "Toggle Dim / Blackout", h.mon1, "None")}
+    </fieldset>
+    <fieldset class="oled-sec space-y-2">
+      <legend>Monitor 2 — ${state.mon2.sdrDim===100?"Blackout (100%)":`Dim (${state.mon2.sdrDim}%)`}</legend>
+      ${row("mon2", "Toggle Dim / Blackout", h.mon2, "None")}
+    </fieldset>
+    <fieldset class="oled-sec space-y-2.5">
+      <legend>Utility Hotkeys</legend>
+      ${row("openSettings", "Open Settings", h.openSettings, "Default: Left Ctrl + Left Alt + S")}
+      ${row("cursorRestore", "Restore Cursor", h.cursorRestore, "Default: Left Ctrl + Left Alt + C")}
+      ${row("diagnostics", "Diagnostic Report", h.diagnostics, "Default: Left Ctrl + Left Alt + H")}
+      ${row("devReload", "Reload Script", h.devReload, "Default: Left Ctrl + Left Alt + R")}
+      ${row("peek", "Peek (Hold)", h.peek, "Off")}
+      ${row("toggleAll", "Toggle All Monitors", h.toggleAll, "Off")}
+      <div class="text-xs text-[var(--win-dim)] pt-1">Right Alt / AltGr is never used. Click any box and press a key combination to rebind.</div>
+    </fieldset>
+    <button class="oled-btn" data-action="toast:Hotkeys Reset to Defaults">Reset Defaults</button>
+  </div>`;
+}
+
+function renderBrowserTab() {
+  const b = state.browser;
+  return `
+  <div class="tab-panel-anim space-y-2.5">
+    <div class="px-0.5">
+      ${sw(b.enabled, `data-bind="browser.enabled" data-rerender="1"`, `<span class="font-semibold text-[13px]">Dim Browser Tabs &amp; Toolbar When Idle</span>`)}
+    </div>
+
+    <fieldset class="oled-sec space-y-2.5 ${!b.enabled?"disabled-card":""}">
+      <legend>Idle Delay &amp; Size</legend>
+      <div class="grid grid-cols-1 sm:grid-cols-2 gap-x-10 gap-y-2.5 text-xs">
+        <div class="flex items-center justify-between"><span class="text-[var(--win-muted)]">Dim After (s) · 0 = Always</span>${numStepper(b.delay, 0, 3600, `data-bind="browser.delay"`, !b.enabled)}</div>
+        <div class="flex items-center justify-between"><span class="text-[var(--win-muted)]">Fallback Height (px)</span>${numStepper(b.fallbackH, 0, 400, `data-bind="browser.fallbackH"`, !b.enabled)}</div>
+        ${sw(b.videoOnly, `data-bind="browser.videoOnly"`, "Only While a Video Plays on Monitor")}
+        ${sw(b.forceFallback, `data-bind="browser.forceFallback"`, "Force Fallback Height")}
+      </div>
+    </fieldset>
+
+    <fieldset class="oled-sec space-y-2.5">
+      <legend>Dim Level &amp; Fade <span class="sub">(0% = Disabled)</span></legend>
+      <div class="dim-col-right">
+        <span class="text-xs text-[var(--win-muted)]">Dim Level</span>
+        ${rangeWithBubble(b.dim, 0, 100, "browser.dim", "%")}
+        <span id="val_browser_dim" class="text-xs font-mono text-right">${b.dim}%</span>
+        ${sw(b.dim===100, `data-blackout="browser.dim"`, "Blackout")}
+      </div>
+      <div class="dim-col-right">
+        <span class="text-xs text-[var(--win-muted)]">Fade Speed</span>
+        ${rangeWithBubble(b.fade, 0, 2000, "browser.fade", " ms")}
+        <span id="val_browser_fade" class="text-xs font-mono text-right">${b.fade} ms</span>
+        <span></span>
+      </div>
+      <div class="sec-divider flex items-center justify-between pt-2.5">
+        <button class="oled-btn min-w-[120px]" data-action="testBrowserDim">Test Dim (3s)</button>
+        <button class="oled-btn min-w-[120px]" data-action="toast:Browser Defaults Restored">Reset Defaults</button>
+      </div>
+    </fieldset>
+
+    <fieldset class="oled-sec space-y-2.5">
+      <legend>Monitor Scope &amp; Per-Browser Toolbar Heights</legend>
+      <div class="grid grid-cols-1 sm:grid-cols-2 gap-x-10 gap-y-2 text-xs">
+        ${sw(b.monAware, `data-bind="browser.monAware"`, "Only Monitors With Dimming Enabled")}
+        ${sw(b.perBrowser, `data-bind="browser.perBrowser"`, "Custom Toolbar Height Per Browser")}
+        ${sw(b.dimSidebars, `data-bind="browser.dimSidebars"`, "Also Dim Vertical Tabs / Sidebars")}
+        <label class="flex items-center justify-between gap-2 text-[var(--win-muted)]">Edge Feather (px)${numStepper(b.feather, 0, 120, `data-bind="browser.feather"`, false)}</label>
+      </div>
+      <div class="rounded border border-[var(--win-border)] overflow-hidden">
+        <table class="oled-table">
+          <thead><tr><th>Browser Process</th><th class="text-right">Height (px)</th><th class="text-right">Feather</th><th class="text-right">Side L / R</th></tr></thead>
+          <tbody>
+            ${b.overrides.map(o=>`<tr><td class="font-mono">${o.name}</td><td class="text-right font-mono">${o.h}</td><td class="text-right font-mono">${o.fe}</td><td class="text-right font-mono">${o.sl} / ${o.sr}</td></tr>`).join("")}
+          </tbody>
+        </table>
+      </div>
+    </fieldset>
+  </div>`;
+}
+
+function renderZonesTab() {
+  const z = state.zones;
+  const cur = z.list[z.selZone];
+  return `
+  <div class="tab-panel-anim space-y-2.5">
+    <div class="flex flex-wrap items-center justify-between gap-2 px-0.5">
+      ${sw(z.enabled, `data-bind="zones.enabled" data-rerender="1"`, `<span class="font-semibold text-[13px]">Dim Custom Zones on Chosen App Windows</span>`)}
+      <button class="oled-btn min-w-[132px]" data-action="toast:Window States Rule Dialog">Window States...</button>
+    </div>
+
+    <fieldset class="oled-sec space-y-2.5 ${!z.enabled?"disabled-card":""}">
+      <legend>Apps &amp; Zones</legend>
+      <div class="flex flex-wrap items-center justify-between gap-2">
+        <select class="oled-select min-w-[180px]"><option>explorer.exe</option></select>
+        ${sw(z.appOn, `data-bind="zones.appOn"`, "App On")}
+      </div>
+      <div class="rounded border border-[var(--win-border)] overflow-x-auto">
+        <table class="oled-table">
+          <thead><tr><th>Zone</th><th>Shape</th><th class="text-right">Dim</th><th class="text-right">Expand L/R/T/B</th><th class="text-right">Feather L/R/T/B</th><th class="text-right">Hover</th></tr></thead>
+          <tbody>
+            ${z.list.map((it,i)=>`
+              <tr class="clickable ${z.selZone===i?"sel":""}" data-zonesel="${i}">
+                <td class="font-medium">${it.name}</td>
+                <td>${it.shape}</td>
+                <td class="text-right font-mono">${it.dim}%</td>
+                <td class="text-right font-mono">${it.gl}/${it.gr}/${it.gt}/${it.gb}</td>
+                <td class="text-right font-mono">${it.feL}/${it.feR}/${it.feT}/${it.feB}</td>
+                <td class="text-right">${it.hover?it.delay+" s":"Off"}</td>
+              </tr>`).join("")}
+          </tbody>
+        </table>
+      </div>
+      <div class="grid grid-cols-2 sm:grid-cols-4 gap-2">
+        <button class="oled-btn w-full" data-action="toast:Click an App Window to Draw Zones">Add Zones...</button>
+        <button class="oled-btn danger w-full" data-action="toast:Removed Selected Zone">Remove Zone</button>
+        <button class="oled-btn danger w-full" data-action="toast:Removed App">Remove App</button>
+        <button class="oled-btn w-full" data-action="testZoneDim">Preview (3 s)</button>
+      </div>
+    </fieldset>
+
+    <fieldset class="oled-sec space-y-2.5">
+      <legend>Dimming &amp; Display <span class="sub">(Per App)</span></legend>
+      <div class="dim-col-right">
+        <span class="text-xs text-[var(--win-muted)]">Zone Dim</span>
+        ${rangeWithBubble(z.dim, 0, 100, "zones.dim", "%")}
+        <span id="val_zones_dim" class="text-xs font-mono text-right">${z.dim}%</span>
+        ${sw(z.dim===100, `data-blackout="zones.dim"`, "Blackout")}
+      </div>
+      <div class="dim-col-right">
+        <span class="text-xs text-[var(--win-muted)]">Fade Speed</span>
+        ${rangeWithBubble(z.fade, 0, 2000, "zones.fade", " ms")}
+        <span id="val_zones_fade" class="text-xs font-mono text-right">${z.fade} ms</span>
+        <span></span>
+      </div>
+      <div class="dim-col-right">
+        <span class="text-xs text-[var(--win-muted)]">Show On</span>
+        <select class="oled-select"><option>All Monitors</option><option>Monitor 1 (Primary)</option><option>Monitor 2</option></select>
+        <span></span><span></span>
+      </div>
+    </fieldset>
+
+    <fieldset class="oled-sec space-y-2.5 text-xs">
+      <legend>Zone Settings <span class="sub">· ${cur.name}</span></legend>
+      <div class="space-y-2">
+        <div>
+          <div class="text-[11px] font-medium text-[var(--win-dim)] mb-1.5">Expand Edges (px) — pushes each edge of the zone outward</div>
+          <div class="grid grid-cols-2 sm:grid-cols-4 gap-x-6 gap-y-2">
+            ${[["Left","gl"],["Right","gr"],["Top","gt"],["Bottom","gb"]].map(([l,k])=>`<label class="flex items-center justify-between gap-2 text-[var(--win-muted)]" data-tip="Expands the ${l.toLowerCase()} edge of the zone outward (px). Negative shrinks it.">${l}${numStepper(cur[k], -500, 500, `data-zonek="${k}"`, false, true)}</label>`).join("")}
+          </div>
+        </div>
+        <div>
+          <div class="text-[11px] font-medium text-[var(--win-dim)] mb-1.5">Feather Edges (px) — positive softens outside, negative softens inside</div>
+          <div class="grid grid-cols-2 sm:grid-cols-4 gap-x-6 gap-y-2">
+            ${[["Left","feL"],["Right","feR"],["Top","feT"],["Bottom","feB"]].map(([l,k])=>`<label class="flex items-center justify-between gap-2 text-[var(--win-muted)]" data-tip="Softens the ${l.toLowerCase()} edge of the zone (px). Negative softens inward.">${l}${numStepper(cur[k], -200, 200, `data-zonek="${k}"`, false, true)}</label>`).join("")}
+          </div>
+        </div>
+      </div>
+      <div class="sec-divider pt-2.5 flex flex-wrap items-center justify-between gap-3">
+        <div class="flex flex-wrap items-center gap-4">
+          ${sw(cur.inv, `data-zonef="inv"`, "Invert Zone")}
+          ${sw(cur.scale, `data-zonef="scale"`, "Scale With Window")}
+          ${sw(cur.pin, `data-zonef="pin"`, "Pin to Edges")}
+          ${sw(cur.hover, `data-zonef="hover"`, "Clear on Hover")}
+        </div>
+        <label class="flex items-center gap-2 text-[var(--win-muted)]">Re-Dim (s)${numStepper(cur.delay, 0, 600, `data-zonek="delay"`, false, true)}</label>
+      </div>
+    </fieldset>
+  </div>`;
+}
+
+function renderCareTab() {
+  const c = state.care;
+  return `
+  <div class="tab-panel-anim space-y-2.5">
+    <fieldset class="oled-sec flex flex-wrap items-center justify-between gap-3">
+      <legend>Desktop Icons &amp; Cursor <span class="sub">(0 = Disabled)</span></legend>
+      <div class="flex flex-wrap items-center gap-5">
+        ${sw(c.deskHide, `data-bind="care.deskHide"`, "Hide Desktop Icons on Idle")}
+        ${sw(c.cursorHide, `data-bind="care.cursorHide"`, "Hide Cursor on Idle")}
+      </div>
+      <label class="flex items-center gap-2 text-xs text-[var(--win-muted)]">Idle Delay (s)${numStepper(c.deskIdle, 0, 3600, `data-bind="care.deskIdle"`, false)}</label>
+    </fieldset>
+
+    <fieldset class="oled-sec space-y-2.5">
+      <legend>Pixel Refresh ${TABS.find(t=>t.id==="care").alert ? `<span class="text-red-400 font-semibold">! Due</span>` : ""}</legend>
+      ${sw(c.refreshRem, `data-bind="care.refreshRem" data-rerender="1"`, "Remind Me to Run Manual Pixel Refresh")}
+      <div class="flex flex-wrap items-center gap-2 text-xs ${!c.refreshRem?"opacity-45":""}">
+        <span class="text-[var(--win-muted)]">Interval</span>
+        ${numStepper(c.days, 0, 365, `data-bind="care.days"`, !c.refreshRem, true)} <span class="text-[var(--win-dim)]">d</span>
+        ${numStepper(c.hours, 0, 23, `data-bind="care.hours"`, !c.refreshRem, true)} <span class="text-[var(--win-dim)]">hr</span>
+        ${numStepper(c.mins, 0, 59, `data-bind="care.mins"`, !c.refreshRem, true)} <span class="text-[var(--win-dim)]">min</span>
+        <select class="oled-select ml-auto"><option>Popup</option><option>Notification</option></select>
+        <select class="oled-select"><option>Calm Rise</option><option>Soft Chime</option><option>Gentle Bell</option><option>Glass Drop</option></select>
+      </div>
+      <div class="flex flex-wrap items-center justify-between gap-2 pt-0.5">
+        <button class="oled-btn min-w-[110px]" data-action="toast:Opened Pixel Refresh Preview Popup">Test Popup</button>
+        <span class="text-xs text-[var(--win-muted)]">Active Time Since Refresh: <strong class="font-mono text-[var(--win-text)]">${c.activeTime}</strong></span>
+        <button class="oled-btn danger min-w-[162px]" data-action="markRefreshed">Mark Pixel Refreshed</button>
+      </div>
+    </fieldset>
+
+    <fieldset data-longidle-sec class="oled-sec flex flex-wrap items-center justify-between gap-3">
+      <legend>Display Off After Long Idle</legend>
+      <div class="flex flex-wrap items-center gap-3">
+        ${sw(c.longIdle, `data-bind="care.longIdle"`, "Turn Displays Off", "Completely turns selected displays off after extended inactivity.")}
+        <div data-longidle-sub class="flex flex-wrap items-center gap-3 transition-all duration-200 ${!c.longIdle ? "opacity-40 pointer-events-none" : ""}">
+          <label class="flex items-center gap-1.5 text-xs text-[var(--win-muted)]">After (min)${numStepper(c.longMin, 1, 240, `data-bind="care.longMin"`, !c.longIdle, true)}</label>
+          <div class="flex items-center gap-2.5 pl-2">
+            ${sw(c.liAll, `data-bind="care.liAll"`, "All")}
+            ${sw(c.li1, `data-bind="care.li1"`, "1")}
+            ${sw(c.li2, `data-bind="care.li2"`, "2")}
+          </div>
+        </div>
+      </div>
+      <button data-longidle-test class="oled-btn min-w-[76px]" data-action="toast:Testing Long-Idle Display Off" ${!c.longIdle ? "disabled" : ""}>Test</button>
+    </fieldset>
+
+    <fieldset class="oled-sec space-y-2.5 text-xs">
+      <legend>Sound Alerts</legend>
+      <div class="grid grid-cols-1 sm:grid-cols-[1fr_200px_72px] items-center gap-2">
+        ${sw(c.dimSoundOn, `data-bind="care.dimSoundOn"`, "Sound on Dim / Blackout")}
+        <select class="oled-select"><option>Gentle Bell</option><option>Calm Rise</option></select>
+        <button class="oled-btn w-full" data-action="toast:Playing Gentle Bell">Play</button>
+      </div>
+      <div class="grid grid-cols-1 sm:grid-cols-[1fr_200px_72px] items-center gap-2">
+        ${sw(c.wakeSoundOn, `data-bind="care.wakeSoundOn"`, "Sound on Wake")}
+        <select class="oled-select"><option>Calm Rise</option><option>Soft Chime</option></select>
+        <button class="oled-btn w-full" data-action="toast:Playing Calm Rise">Play</button>
+      </div>
+      <div class="sec-divider pt-2.5 grid grid-cols-[132px_1fr_54px] items-center gap-3">
+        <span class="text-[var(--win-muted)]">Notification Volume</span>
+        ${rangeWithBubble(c.vol, 1, 4, "care.vol", " / 4")}
+        <span id="val_care_vol" class="font-mono text-right">${c.vol} / 4</span>
+      </div>
+    </fieldset>
+
+    <fieldset class="oled-sec space-y-2.5 text-xs">
+      <legend>Taskbar (OLED Burn-In Protection)</legend>
+      <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
+        ${sw(c.tbarDim, `data-bind="care.tbarDim"`, "Dim the Taskbar")}
+        ${sw(c.tbarAutoHide, `data-bind="care.tbarAutoHide"`, "Auto-Hide in Windows")}
+        ${sw(c.tbarKeepHover, `data-bind="care.tbarKeepHover"`, "Keep Dimmed on Hover")}
+      </div>
+      <div class="sec-divider pt-2.5 grid grid-cols-1 sm:grid-cols-3 gap-4">
+        <div class="flex items-center gap-2"><span class="text-[var(--win-muted)] w-10 shrink-0">Level</span>${rangeWithBubble(c.tbarLevel, 0, 100, "care.tbarLevel", "%")}<span id="val_care_tbarLevel" class="font-mono w-9 text-right">${c.tbarLevel}%</span></div>
+        <div class="flex items-center gap-2"><span class="text-[var(--win-muted)] w-10 shrink-0">Hover</span>${rangeWithBubble(c.tbarHoverDelay, 0, 5000, "care.tbarHoverDelay", " ms")}<span id="val_care_tbarHoverDelay" class="font-mono w-14 text-right">${c.tbarHoverDelay} ms</span></div>
+        <div class="flex items-center gap-2"><span class="text-[var(--win-muted)] w-10 shrink-0">Fade</span>${rangeWithBubble(c.tbarFade, 0, 2000, "care.tbarFade", " ms")}<span id="val_care_tbarFade" class="font-mono w-14 text-right">${c.tbarFade} ms</span></div>
+      </div>
+    </fieldset>
+  </div>`;
+}
+
+function renderStatsTab() {
+  const days = [
+    ["Mon", 6.2, 1.8, 72],
+    ["Tue", 5.5, 2.4, 80],
+    ["Wed", 7.1, 1.5, 65],
+    ["Thu", 4.8, 2.9, 88],
+    ["Fri", 6.9, 2.2, 76],
+    ["Sat", 8.2, 3.1, 91],
+    ["Sun", 3.4, 1.2, 54]
+  ];
+  return `
+  <div class="tab-panel-anim space-y-2.5">
+    <div class="flex flex-wrap items-center justify-between gap-2">
+      <div class="flex flex-wrap items-center gap-2">
+        <select class="oled-select min-w-[175px]"><option>This Week (Mon–Sun)</option><option>Last Week</option><option>Last 7 Days</option><option>Last 30 Days</option><option>All Recorded</option></select>
+        <select class="oled-select min-w-[175px]"><option>Monitor 1 (Primary)</option><option>Monitor 2</option><option>All Monitors</option></select>
+      </div>
+      <div class="flex items-center gap-2">
+        <button class="oled-btn primary min-w-[136px]" data-action="openStatsModal">Charts &amp; Report...</button>
+        <button class="oled-btn min-w-[104px]" data-action="toast:Exported Stats CSV">Export CSV</button>
+        <button class="oled-btn min-w-[116px]" data-action="toast:Copied Summary to Clipboard">Copy Summary</button>
+      </div>
+    </div>
+
+    <div class="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
+      ${[
+        ["Active Time", "42h 06m", "Monitor 1"],
+        ["Idle Dim", "15h 08m", "Auto Triggered"],
+        ["Blackout Time", "11h 40m", "100% Pixel-Off"],
+        ["Protection %", "35.9%", "↑ +4.2% vs Last Wk"]
+      ].map(([l,v,s])=>`
+        <fieldset class="oled-sec !py-2.5">
+          <legend>${l}</legend>
+          <div class="text-lg font-semibold font-mono tabular-nums">${v}</div>
+          <div class="text-xs text-[var(--win-muted)] mt-0.5">${s}</div>
+        </fieldset>`).join("")}
+    </div>
+
+    <fieldset class="oled-sec">
+      <legend>Daily Dim Activity <span class="sub">· Dimmed vs Active Hours</span></legend>
+      <div class="flex items-end justify-between gap-3 h-28 px-3 pt-2">
+        ${days.map(([d,act,dim])=>`
+          <div class="flex-1 flex flex-col items-center gap-1 h-full justify-end">
+            <div class="w-full max-w-[36px] flex flex-col justify-end gap-0.5 h-full">
+              <div class="rounded-t-sm" style="height:${dim*14}px; background: var(--accent);"></div>
+              <div class="rounded-b-sm" style="height:${act*8}px; background: var(--win-toggle-off);"></div>
+            </div>
+            <span class="text-xs text-[var(--win-dim)]">${d}</span>
+          </div>`).join("")}
+      </div>
+    </fieldset>
+
+    <fieldset class="oled-sec !p-0 overflow-hidden">
+      <legend class="ml-3">Daily Breakdown</legend>
+      <table class="oled-table mt-1">
+        <thead><tr><th>Date</th><th class="text-right">Active</th><th class="text-right">Idle Dim</th><th class="text-right">Manual</th><th class="text-right">Blackout</th><th class="text-right">Dim %</th><th class="text-right">Wakes</th></tr></thead>
+        <tbody>
+          ${days.slice(0,4).map(([d,a,dm,p])=>`<tr><td>${d}</td><td class="text-right font-mono">${a}h</td><td class="text-right font-mono">${dm}h</td><td class="text-right font-mono">0.4h</td><td class="text-right font-mono">${(dm*0.8).toFixed(1)}h</td><td class="text-right font-mono">${p}%</td><td class="text-right font-mono">${Math.round(dm*11)}</td></tr>`).join("")}
+        </tbody>
+      </table>
+    </fieldset>
+  </div>`;
+}
+
+function renderAboutTab() {
+  const notes = RELEASE_NOTES[0].items.filter(([tag]) => state.about.filter === "All" || state.about.filter === tag);
+  const trayLegend = [
+    ["Active", "#22C55E", "", "Normal — Waiting for Idle"],
+    ["Gentle Dim", "#38BDF8", "", "Pre-Dim Heads-Up Active"],
+    ["Dimmed", "#2563EB", "", "Monitor(s) Dimmed or Blackout"],
+    ["Paused", "#94A3B8", "", "Auto Dim Paused"],
+    ["Never Dim", "#10B981", "", "Kept Awake by App / Stream"],
+    ["Refresh Soon", "", "#FACC15", "Bottom-Right Dot: Due Soon"],
+    ["Refresh Due", "", "#EF4444", "Bottom-Right Dot: Overdue"]
+  ];
+
+  return `
+  <div class="tab-panel-anim space-y-2.5">
+    <fieldset class="oled-sec space-y-2">
+      <legend>About</legend>
+      <div class="flex flex-wrap items-center justify-between gap-2">
+        <div>
+          <div class="text-sm font-semibold">Version 2.4.2</div>
+          <div class="text-xs font-medium mt-0.5" style="color: var(--accent);">Created by dxrksin</div>
+        </div>
+        <div class="flex flex-wrap items-center gap-2">
+          ${sw(state.about.autoCheck, `data-bind="about.autoCheck"`, "Check at Startup")}
+          <button class="oled-btn primary" data-action="toast:You Are on the Latest Version (v2.4.2)">Check for Updates</button>
+          <button class="oled-btn" data-action="toast:Opening Ko-fi Support Page">☕ Support on Ko-fi</button>
+        </div>
+      </div>
+      <p class="text-xs text-[var(--win-muted)] leading-relaxed">
+        Multi-monitor OLED burn-in protection for Windows: per-category idle dimming and #000000 blackout, smart browser toolbar dimming, HDR/SDR profile switching, pixel refresh tracking, and game automation.
+      </p>
+    </fieldset>
+
+    <fieldset class="oled-sec space-y-2">
+      <legend class="cursor-pointer hover:underline" data-action="openRnModal" title="Click to open all patch notes in a big view">
+        What's New (v2.4.2) — Click to Expand All ↗
+      </legend>
+      <div class="flex flex-wrap items-center justify-between gap-2">
+        <div class="flex flex-wrap gap-1">
+          ${["All","New","Fixes","Improvements"].map(f=>`
+            <button class="oled-btn !h-6 !px-2.5 !text-xs ${state.about.filter===f?"primary":""}" data-chfilter="${f}">${f}</button>
+          `).join("")}
+        </div>
+        <button class="oled-btn !h-6 !px-2.5 !text-xs" data-action="openRnModal">View All Patch Notes ↗</button>
+      </div>
+      <div class="space-y-1 text-xs max-h-[126px] overflow-y-auto oled-scroll pr-1">
+        ${notes.map(([t,msg])=>`
+          <div class="flex items-start gap-2 py-1 border-b border-[var(--win-border-soft)] last:border-b-0">
+            <span class="px-1.5 py-0.5 rounded font-semibold shrink-0 w-24 text-center" style="background:${t==="New"?"rgba(34,197,94,0.15)":t==="Fixes"?"rgba(245,158,11,0.15)":"rgba(59,130,246,0.15)"}; color:${t==="New"?"#4ADE80":t==="Fixes"?"#FBBF24":"#60A5FA"};">${t}</span>
+            <span class="text-[var(--win-muted)]">${msg}</span>
+          </div>`).join("")}
+      </div>
+    </fieldset>
+
+    <!-- Restored Visual Tray Icon Guide + Quick Help & Controls -->
+    <fieldset class="oled-sec space-y-2.5">
+      <legend>Quick Help &amp; Tray Icon Guide</legend>
+      <div class="grid grid-cols-1 sm:grid-cols-2 gap-x-8 gap-y-1 text-xs text-[var(--win-muted)]">
+        <div>• <strong class="text-[var(--win-text)]">0 = Disabled:</strong> Delay (s) or Dim Level (%) of 0 turns it off.</div>
+        <div>• <strong class="text-[var(--win-text)]">Monitors 2–5:</strong> Independent; input wakes only that screen.</div>
+        <div>• <strong class="text-[var(--win-text)]">Cursor Missing?</strong> Press <span class="font-mono text-[var(--win-text)]">Ctrl+Alt+C</span> to restore instantly.</div>
+        <div>• <strong class="text-[var(--win-text)]">Diagnostics:</strong> Press <span class="font-mono text-[var(--win-text)]">Ctrl+Alt+H</span> for live state &amp; self-test.</div>
+      </div>
+      <div class="sec-divider pt-2.5">
+        <div class="text-[11px] font-semibold text-[var(--win-muted)] mb-2">System Tray Icon Dots (Hover Tray Icon for Live Countdown)</div>
+        <div class="grid grid-cols-2 sm:grid-cols-4 gap-2">
+          ${trayLegend.map(([name, tr, br, desc]) => `
+            <div class="flex items-center gap-2 rounded-md border border-[var(--win-border-soft)] px-2 py-1.5" style="background: rgba(0,0,0,0.16);">
+              <div class="tray-icon-tile">
+                <div class="screen"></div>
+                ${tr ? `<span class="dot-tr" style="background:${tr};"></span>` : ""}
+                ${br ? `<span class="dot-br" style="background:${br};"></span>` : ""}
+              </div>
+              <div class="min-w-0">
+                <div class="text-[11px] font-semibold text-[var(--win-text)] truncate">${name}</div>
+                <div class="text-[10px] text-[var(--win-dim)] truncate">${desc}</div>
+              </div>
+            </div>
+          `).join("")}
+        </div>
+      </div>
+    </fieldset>
+
+    <!-- Silent Crash & State Diagnostics (exact 4-button symmetry!) -->
+    <fieldset class="oled-sec space-y-2">
+      <legend>Silent Crash &amp; State Diagnostics</legend>
+      <p class="text-xs text-[var(--win-dim)]">Unexpected errors are logged quietly in <span class="font-mono">logs\errors.log</span> with recent events leading up to each one, without interrupting popups.</p>
+      <div class="grid grid-cols-2 sm:grid-cols-4 gap-2">
+        <button class="oled-btn w-full" data-action="toast:Opened logs\\errors.log">Open Error Log</button>
+        <button class="oled-btn w-full" data-action="toast:Opened Logs Folder">Open Logs Folder</button>
+        <button class="oled-btn w-full" data-action="toast:Opening Feature Request">Submit a Feature</button>
+        <button class="oled-btn w-full" data-action="toast:Opening GitHub Bug Report">Report a Bug</button>
+      </div>
+    </fieldset>
+  </div>`;
+}
+
+// Auto-Builder Interactive Logic
+const AB_CHOICES = [
+  { id: "keep",  label: "Keep Current Version → v2.4.2", tag: "Test Build", tip: "Rebuilds with the same number. Good for local test builds." },
+  { id: "patch", label: "Patch Bump → v2.4.3",           tag: "Bug Fixes",  tip: "Only bug fixes or tiny tweaks. No new user-facing features." },
+  { id: "minor", label: "Minor Bump → v2.5.0",           tag: "New Features", tip: "Most common choice for a real release with new features." },
+  { id: "major", label: "Major Bump → v3.0.0",           tag: "Big Overhaul", tip: "Major redesign or breaking settings changes." },
+  { id: "custom",label: "Custom Version",                tag: "Manual",     tip: "Type your own version number (must be higher than published release)." }
+];
+function getAbChosenVer() {
+  if (state.ab.mode === "keep") return "2.4.2";
+  if (state.ab.mode === "patch") return "2.4.3";
+  if (state.ab.mode === "minor") return "2.5.0";
+  if (state.ab.mode === "major") return "3.0.0";
+  return state.ab.customVer || "2.4.3";
+}
+function renderAutoBuilder() {
+  const list = document.getElementById("abVerList");
+  list.innerHTML = AB_CHOICES.map(c => `
+    <div class="ver-option ${state.ab.mode === c.id ? "selected" : ""}" data-abver="${c.id}" title="${c.tip}">
+      <div class="flex items-center gap-2.5">
+        <span class="ver-radio-dot"></span>
+        <span class="text-xs font-medium">${c.label}</span>
+      </div>
+      <span class="text-[11px] px-2 py-0.5 rounded-full bg-white/5 text-[var(--win-muted)] border border-[var(--win-border-soft)]">${c.tag}</span>
+    </div>
+  `).join("");
+  document.getElementById("abCustomVer").disabled = state.ab.mode !== "custom";
+  document.getElementById("abStatusText").textContent = `Ready to compile v${getAbChosenVer()}.`;
+  list.querySelectorAll("[data-abver]").forEach(el => {
+    el.onclick = () => {
+      state.ab.mode = el.dataset.abver;
+      const notes = document.getElementById("abNotes");
+      notes.value = notes.value.replace(/^Version[^\r\n]*/, "Version " + getAbChosenVer());
+      renderAutoBuilder();
+    };
+  });
+}
+
+function wireAutoBuilder() {
+  document.getElementById("abCustomVer").oninput = e => {
+    state.ab.customVer = e.target.value.trim() || "2.4.3";
+    document.getElementById("abStatusText").textContent = `Ready to compile v${getAbChosenVer()}.`;
+  };
+  document.querySelectorAll("[data-absw]").forEach(el => {
+    el.onclick = () => {
+      const k = el.dataset.absw;
+      state.ab[k] = !state.ab[k];
+      el.classList.toggle("on", state.ab[k]);
+    };
+  });
+  document.querySelectorAll("[data-abhead]").forEach(b => {
+    b.onclick = () => {
+      const ta = document.getElementById("abNotes");
+      ta.value += `\n\n${b.dataset.abhead}\n• `;
+      ta.focus();
+    };
+  });
+  document.getElementById("abResetNotes").onclick = () => {
+    document.getElementById("abNotes").value = `Version ${getAbChosenVer()}\n\nNew\n• \n\nFixes\n• \n\nPerformance\n• \n\nImprovements\n• `;
+    showToast("Notes Template Reset");
+  };
+  let abExpanded = false;
+  document.getElementById("abExpandNotes").onclick = e => {
+    abExpanded = !abExpanded;
+    document.getElementById("abNotes").style.height = abExpanded ? "340px" : "192px";
+    e.target.textContent = abExpanded ? "Collapse ↕" : "Expand ↕";
+  };
+  document.getElementById("abSetSource").onclick = () => showToast(`Source Set to v${document.getElementById("abRollback").value}`);
+  // Editable ComboBox dropdown menu
+  const comboBtn = document.getElementById("abComboBtn");
+  const comboMenu = document.getElementById("abComboMenu");
+  comboBtn.onclick = e => {
+    e.stopPropagation();
+    comboMenu.classList.toggle("open");
+  };
+  comboMenu.querySelectorAll("[data-pickver]").forEach(b => {
+    b.onclick = () => {
+      document.getElementById("abRollback").value = b.dataset.pickver;
+      comboMenu.classList.remove("open");
+    };
+  });
+  document.addEventListener("click", () => comboMenu.classList.remove("open"));
+  document.getElementById("abHide").onclick = () => showToast("Auto-Builder Hidden to Tray");
+  document.getElementById("abHelp").onclick = () => showToast("Opened GitHub Release Checklist");
+
+  const runSimBuild = (launchAfter) => {
+    const bar = document.getElementById("abProgress");
+    const st = document.getElementById("abStatusText");
+    const pct = document.getElementById("abStatusPct");
+    const steps = [
+      [22, "Validating changelog & Updater.ahk public key..."],
+      [55, `Compiling OLED-Engine.exe (v${getAbChosenVer()})...`],
+      [84, "Signing release binary & writing OLED-Engine.exe.sig..."],
+      [100, launchAfter ? `Done! v${getAbChosenVer()} compiled, verified & launched.` : `Done! v${getAbChosenVer()} ready in release\\ folder.`]
+    ];
+    let i = 0;
+    const tick = () => {
+      const [p, msg] = steps[i++];
+      bar.style.width = p + "%";
+      pct.textContent = p + "%";
+      st.textContent = msg;
+      if (i < steps.length) setTimeout(tick, 550);
+    };
+    tick();
+  };
+  document.getElementById("abCompileRun").onclick = () => runSimBuild(true);
+  document.getElementById("abCompileOnly").onclick = () => runSimBuild(false);
+}
+
+// Release Notes Big View Modal
+function openReleaseNotesModal() {
+  renderReleaseNotesModal();
+  document.getElementById("rnModalBackdrop").classList.add("open");
+}
+function closeReleaseNotesModal() {
+  document.getElementById("rnModalBackdrop").classList.remove("open");
+}
+function renderReleaseNotesModal() {
+  const tags = ["All", "New", "Fixes", "Improvements", "Performance"];
+  document.getElementById("rnFilters").innerHTML = tags.map(t => `
+    <button class="oled-btn !h-6 !px-2.5 !text-xs ${state.rn.filter===t?"primary":""}" data-rnfilter="${t}">${t}</button>
+  `).join("");
+  document.getElementById("rnVersionBar").innerHTML = ["All", ...RELEASE_NOTES.map(r => r.ver)].map(v => `
+    <button class="px-2 py-0.5 rounded-full cursor-pointer border transition-colors ${state.rn.verJump===v ? "border-cyan-400/60 bg-cyan-500/15 text-cyan-300 font-semibold" : "border-white/10 text-slate-400 hover:text-white"}" data-rnver="${v}">${v === "All" ? "All Versions" : "v" + v}</button>
+  `).join("");
+
+  const q = state.rn.search.trim().toLowerCase();
+  const blocks = RELEASE_NOTES
+    .filter(r => state.rn.verJump === "All" || state.rn.verJump === r.ver)
+    .map(r => {
+      const items = r.items.filter(([tag, text]) => {
+        if (state.rn.filter !== "All" && tag !== state.rn.filter) return false;
+        if (q && !text.toLowerCase().includes(q) && !r.ver.includes(q)) return false;
+        return true;
+      });
+      return { ...r, items };
+    })
+    .filter(r => r.items.length > 0);
+
+  document.getElementById("rnContent").innerHTML = blocks.length ? blocks.map(r => `
+    <div class="space-y-2">
+      <div class="flex items-center gap-2 border-b border-white/10 pb-1.5">
+        <span class="text-sm font-semibold font-mono text-white">v${r.ver}</span>
+        <span class="text-[11px] px-2 py-0.5 rounded-full bg-white/10 text-slate-300">${r.date}</span>
+      </div>
+      <div class="space-y-1.5">
+        ${r.items.map(([t,msg]) => {
+          const color = t==="New" ? ["#4ADE80","rgba(34,197,94,0.16)"]
+            : t==="Fixes" ? ["#FBBF24","rgba(245,158,11,0.16)"]
+            : t==="Performance" ? ["#C084FC","rgba(168,85,247,0.16)"]
+            : ["#60A5FA","rgba(59,130,246,0.16)"];
+          return `
+            <div class="flex items-start gap-2.5 text-xs py-1">
+              <span class="px-1.5 py-0.5 rounded font-semibold shrink-0 w-24 text-center" style="background:${color[1]}; color:${color[0]};">${t}</span>
+              <span class="text-slate-300 leading-relaxed">${msg}</span>
+            </div>`;
+        }).join("")}
+      </div>
+    </div>
+  `).join("") : `<div class="text-center text-xs text-slate-400 py-10">No patch notes match your filter.</div>`;
+
+  document.querySelectorAll("[data-rnfilter]").forEach(b => {
+    b.onclick = () => { state.rn.filter = b.dataset.rnfilter; renderReleaseNotesModal(); };
+  });
+  document.querySelectorAll("[data-rnver]").forEach(b => {
+    b.onclick = () => { state.rn.verJump = b.dataset.rnver; renderReleaseNotesModal(); };
+  });
+}
+
+function renderBody(animate = false) {
+  const el = document.getElementById("tabBody");
+  const prevScroll = el.scrollTop;
+  let html = "";
+  switch (state.tab) {
+    case "mon1": html = renderMonitorTab("mon1", "Monitor 1", "DQO27360 · 2560×1440 @ 360 Hz", true); break;
+    case "mon2": html = renderMonitorTab("mon2", "Monitor 2", "GFT27DB · 2560×1440 @ 165 Hz", false); break;
+    case "general": html = renderGeneralTab(); break;
+    case "presets": html = renderPresetsTab(); break;
+    case "automation": html = renderAutomationTab(); break;
+    case "hotkeys": html = renderHotkeysTab(); break;
+    case "browser": html = renderBrowserTab(); break;
+    case "zones": html = renderZonesTab(); break;
+    case "care": html = renderCareTab(); break;
+    case "stats": html = renderStatsTab(); break;
+    case "about": html = renderAboutTab(); break;
+  }
+  if (!animate) {
+    html = html.replace("tab-panel-anim", "");
+  }
+  el.innerHTML = html;
+  el.scrollTop = prevScroll;
+  wireBodyEvents();
+}
+
+function getNested(path) { return path.split(".").reduce((o,k) => o[k], state); }
+function setNested(path, val) {
+  const parts = path.split(".");
+  const last = parts.pop();
+  parts.reduce((o,k) => o[k], state)[last] = val;
+}
+
+function wireBodyEvents() {
+  const body = document.getElementById("tabBody");
+  body.querySelectorAll("[data-tip]").forEach(el => {
+    el.addEventListener("mouseenter", () => setTip(el.dataset.tip));
+    el.addEventListener("mouseleave", () => setTip(""));
+  });
+  body.querySelectorAll(".oled-switch[data-bind]").forEach(el => {
+    el.onclick = () => {
+      const bind = el.dataset.bind;
+      const next = !getNested(bind);
+      setNested(bind, next);
+      el.classList.toggle("on", next);
+      markDirty();
+
+      // Smooth in-place transitions (no full DOM rebuild!)
+      if (bind === "about.autoCheck") { syncFooterUpdateBanner(); return; }
+      if (bind === "mon1.auto" || bind === "mon2.auto") {
+        const key = bind.split(".")[0];
+        body.querySelectorAll(`[data-mon-auto="${key}"]`).forEach(fs => {
+          fs.classList.toggle("disabled-card", !next);
+          fs.querySelectorAll("input").forEach(inp => inp.disabled = !next);
+          fs.querySelectorAll(".num-wrap").forEach(w => w.classList.toggle("disabled", !next));
+        });
+        return;
+      }
+      if (bind === "mon1.gentle" || bind === "mon2.gentle") {
+        const key = bind.split(".")[0];
+        const tag = body.querySelector(`[data-gentle-tag="${key}"]`);
+        if (tag) tag.classList.toggle("hidden-soft", !next || !state[key].auto);
+        return;
+      }
+      if (bind === "mon1.hdrSdr" || bind === "mon2.hdrSdr") {
+        const key = bind.split(".")[0];
+        body.querySelectorAll(`[data-mon-hdr="${key}"]`).forEach(sec => sec.classList.toggle("collapsed", !next));
+        return;
+      }
+      if (bind === "care.longIdle") {
+        const sub = body.querySelector("[data-longidle-sub]");
+        const tbtn = body.querySelector("[data-longidle-test]");
+        if (sub) {
+          sub.classList.toggle("opacity-40", !next);
+          sub.classList.toggle("pointer-events-none", !next);
+          sub.querySelectorAll("input").forEach(inp => inp.disabled = !next);
+          sub.querySelectorAll(".num-wrap").forEach(w => w.classList.toggle("disabled", !next));
+        }
+        if (tbtn) tbtn.disabled = !next;
+        return;
+      }
+
+      if (el.dataset.rerender) renderBody();
+    };
+  });
+  body.querySelectorAll("[data-blackout]").forEach(el => {
+    el.onclick = () => {
+      const path = el.dataset.blackout;
+      const cur = getNested(path);
+      setNested(path, cur === 100 ? 73 : 100);
+      markDirty();
+      renderBody();
+    };
+  });
+  body.querySelectorAll(".num-wrap").forEach(wrap => {
+    const inp = wrap.querySelector("input");
+    if (!inp) return;
+    wrap.querySelectorAll("[data-step]").forEach(btn => {
+      btn.onclick = () => {
+        const delta = Number(btn.dataset.step);
+        const min = Number(inp.min || 0), max = Number(inp.max || 9999);
+        inp.value = Math.max(min, Math.min(max, Number(inp.value || 0) + delta));
+        inp.dispatchEvent(new Event("change", { bubbles: true }));
+      };
+    });
+  });
+  body.querySelectorAll("[data-bind]:not(.oled-switch)").forEach(el => {
+    el.addEventListener("change", () => {
+      let val = el.value;
+      if (el.type === "number" || el.dataset.bind === "presets.sel") val = Number(val);
+      setNested(el.dataset.bind, val);
+      if (el.dataset.bind === "backdrop") applyWindowTheme();
+      markDirty();
+      if (el.dataset.rerender) renderBody();
+    });
+  });
+  body.querySelectorAll("[data-range]").forEach(el => {
+    const box = el.closest(".range-box");
+    const bubble = box ? box.querySelector(".range-bubble") : null;
+    const updateBubble = (val) => {
+      const pct = ((val - Number(el.min)) / (Number(el.max) - Number(el.min))) * 100;
+      if (bubble) { bubble.style.left = pct + "%"; bubble.textContent = val + el.dataset.unit; }
+    };
+    el.addEventListener("pointerdown", () => box && box.classList.add("dragging"));
+    window.addEventListener("pointerup", () => box && box.classList.remove("dragging"));
+    el.addEventListener("input", () => {
+      const val = Number(el.value);
+      setNested(el.dataset.range, val);
+      const out = document.getElementById("val_" + el.dataset.range.replace(".", "_"));
+      if (out) out.textContent = val + el.dataset.unit;
+      el.style.cssText = sliderStyle(val, Number(el.min), Number(el.max));
+      updateBubble(val);
+      markDirty();
+    });
+  });
+  body.querySelectorAll("[data-sdrhdr]").forEach(btn => {
+    btn.onclick = () => {
+      const [k, v] = btn.dataset.sdrhdr.split(":");
+      state[k].isHdr = v === "1";
+      showToast(`${k === "mon1" ? "Monitor 1" : "Monitor 2"} Switched to ${state[k].isHdr ? "HDR" : "SDR"}`);
+      renderBody();
+    };
+  });
+  body.querySelectorAll("[data-traysel]").forEach(r => {
+    r.onclick = () => { state.general.traySel = Number(r.dataset.traysel); renderBody(); };
+  });
+  body.querySelectorAll("[data-trayclick]").forEach(b => {
+    b.onclick = () => {
+      const id = b.dataset.trayclick;
+      if (id === "auto_dim") { state.mon1.auto = !state.mon1.auto; showToast(`Monitor 1 Auto Dim ${state.mon1.auto ? "On" : "Off"}`); renderBody(); }
+      else if (id === "hdr_toggle") { state.mon1.isHdr = !state.mon1.isHdr; showToast(`Monitor 1 Switched to ${state.mon1.isHdr ? "HDR" : "SDR"}`); renderBody(); }
+      else if (id === "hdr_sdr") { state.mon1.hdrSdr = !state.mon1.hdrSdr; showToast(`Separate HDR/SDR ${state.mon1.hdrSdr ? "On" : "Off"}`); renderBody(); }
+      else if (id === "desk_hide") { state.care.deskHide = !state.care.deskHide; showToast(`Hide Desktop Icons ${state.care.deskHide ? "On" : "Off"}`); renderBody(); }
+      else if (id === "blackout") triggerDimPreview(state.mon1.sdrDim, "Monitor 1 Blackout / Dim");
+      else if (id === "sec_dim") triggerDimPreview(state.mon2.sdrDim, "Monitor 2 Dim");
+      else if (id === "pause") showToast("Dimming Paused (5m / 15m / 30m / 1h)");
+      else if (id === "presets") showToast("Presets Submenu Opened");
+      else if (id === "refresh") { state.care.activeTime = "0m 0s"; TABS.find(t=>t.id==="care").alert = false; renderTabs(); showToast("Pixel Refresh Counter Reset"); }
+      else if (id === "settings") showToast("Already in Settings");
+      else if (id === "exit") showToast("Exit OLED Engine");
+    };
+  });
+  body.querySelectorAll("[data-remchip]").forEach(x => {
+    x.onclick = () => {
+      const [list, idx] = x.dataset.remchip.split(":");
+      if (list === "comp") state.general.compGames.splice(Number(idx), 1);
+      else state.general.neverDim.splice(Number(idx), 1);
+      markDirty(); renderBody();
+    };
+  });
+  body.querySelectorAll("[data-zonesel]").forEach(r => {
+    r.onclick = () => { state.zones.selZone = Number(r.dataset.zonesel); renderBody(); };
+  });
+  body.querySelectorAll("[data-zonef]").forEach(el => {
+    el.onclick = () => {
+      const z = state.zones.list[state.zones.selZone];
+      z[el.dataset.zonef] = !z[el.dataset.zonef];
+      markDirty(); renderBody();
+    };
+  });
+  body.querySelectorAll("[data-zonek]").forEach(el => {
+    el.onchange = () => { state.zones.list[state.zones.selZone][el.dataset.zonek] = Number(el.value); markDirty(); };
+  });
+  body.querySelectorAll("[data-autgame]").forEach(el => {
+    el.onclick = () => { state.automation.selGame = Number(el.dataset.autgame); renderBody(); };
+  });
+  body.querySelectorAll("[data-presetfield]").forEach(el => {
+    const f = el.dataset.presetfield;
+    const p = state.presets.list[state.presets.sel];
+    if (el.classList.contains("oled-switch")) {
+      el.onclick = () => { p[f] = !p[f]; markDirty(); renderBody(); };
+    } else {
+      el.onchange = () => { p[f] = el.type === "number" ? Number(el.value) : el.value; markDirty(); };
+    }
+  });
+  body.querySelectorAll("[data-presetremapp]").forEach(x => {
+    x.onclick = () => { state.presets.list[state.presets.sel].apps.splice(Number(x.dataset.presetremapp), 1); markDirty(); renderBody(); };
+  });
+  body.querySelectorAll("[data-capture]").forEach(btn => {
+    btn.onclick = () => { state.hotkeys.capturing = btn.dataset.capture; renderBody(); };
+  });
+  body.querySelectorAll("[data-clearhk]").forEach(btn => {
+    btn.onclick = () => { state.hotkeys[btn.dataset.clearhk] = ""; markDirty(); renderBody(); };
+  });
+  body.querySelectorAll("[data-chfilter]").forEach(btn => {
+    btn.onclick = () => { state.about.filter = btn.dataset.chfilter; renderBody(); };
+  });
+  const genBg = document.getElementById("genBgPicker");
+  if (genBg) {
+    genBg.oninput = e => {
+      state.customBg = e.target.value;
+      state.backdrop = "none";
+      applyWindowTheme();
+    };
+  }
+  body.querySelectorAll("[data-action]").forEach(btn => {
+    btn.onclick = () => {
+      const act = btn.dataset.action;
+      if (act === "openRnModal") return openReleaseNotesModal();
+      if (act === "openStatsModal") return openDetailedStatsModal();
+      if (act.startsWith("toast:")) return showToast(act.slice(6));
+      if (act === "toggleDark") { state.dark = !state.dark; state.customBg = ""; applyWindowTheme(); renderBody(); }
+      else if (act === "resetTheme") { state.dark = true; state.customBg = ""; state.accent = "#00C4C4"; state.backdrop = "micaalt"; applyWindowTheme(); renderBody(); }
+      else if (act === "cycleAccent") {
+        const pal = ["#00C4C4","#A855F7","#3B82F6","#10B981","#F59E0B"];
+        state.accent = pal[(pal.indexOf(state.accent)+1)%pal.length];
+        applyWindowTheme();
+      }
+      else if (act.startsWith("testDim:")) {
+        const k = act.split(":")[1];
+        const m = state[k];
+        const pct = (m.hdrSdr && m.isHdr) ? m.hdrDim : m.sdrDim;
+        triggerDimPreview(pct, `Previewing ${k==="mon1"?"Monitor 1":"Monitor 2"}`);
+        postHost("testDim:" + k);
+      }
+      else if (act === "testBrowserDim") triggerDimPreview(state.browser.dim, "Previewing Browser Toolbar");
+      else if (act === "testZoneDim") triggerDimPreview(state.zones.dim, "Previewing Custom Zones");
+      else if (act.startsWith("resetMon:")) {
+        const k = act.split(":")[1];
+        state[k].sdrDim = k==="mon1"?100:73;
+        state[k].fade = k==="mon1"?757:300;
+        markDirty(); renderBody(); showToast("Monitor Defaults Restored");
+      }
+      else if (act === "trayUp" && state.general.traySel > 0) {
+        const i = state.general.traySel;
+        [state.general.tray[i-1], state.general.tray[i]] = [state.general.tray[i], state.general.tray[i-1]];
+        state.general.traySel--; markDirty(); renderBody();
+      }
+      else if (act === "trayDown" && state.general.traySel < state.general.tray.length - 1) {
+        const i = state.general.traySel;
+        [state.general.tray[i+1], state.general.tray[i]] = [state.general.tray[i], state.general.tray[i+1]];
+        state.general.traySel++; markDirty(); renderBody();
+      }
+      else if (act === "trayToggle") {
+        const it = state.general.tray[state.general.traySel];
+        it.keep = !it.keep; markDirty(); renderBody();
+      }
+      else if (act === "trayReset") showToast("Tray Order Reset");
+      else if (act === "addComp") {
+        const v = document.getElementById("addCompInp").value.trim();
+        if (v) { state.general.compGames.push(v); markDirty(); renderBody(); }
+      }
+      else if (act === "clearNeverDim") { state.general.neverDim = []; markDirty(); renderBody(); }
+      else if (act === "presetPin") {
+        state.presets.pinned = state.presets.pinned === state.presets.sel ? -1 : state.presets.sel;
+        renderBody();
+      }
+      else if (act === "presetResetOv") {
+        const p = state.presets.list[state.presets.sel];
+        p.m1s=0; p.m1d=0; p.m2s=0; p.m2d=0; p.desk=0; p.tbHide=false;
+        markDirty(); renderBody();
+      }
+      else if (act === "testGameMode") { state.automation.gsyncOn = false; showToast("Entered Game Mode — G-Sync OFF"); renderBody(); }
+      else if (act === "testRestore") { state.automation.gsyncOn = true; showToast("Restored — G-Sync ON"); renderBody(); }
+      else if (act === "markRefreshed") {
+        state.care.activeTime = "0m 0s";
+        TABS.find(t=>t.id==="care").alert = false;
+        showToast("Pixel Refresh Counter Reset");
+        renderTabs(); renderBody();
+      }
+    };
+  });
+}
+
+// Mode switcher: Settings Window <-> Auto-Builder
+function setMode(mode) {
+  state.appMode = mode;
+  const sWin = document.getElementById("oledWin");
+  const bWin = document.getElementById("builderWin");
+  const mS = document.getElementById("modeSettings");
+  const mB = document.getElementById("modeBuilder");
+  if (mode === "settings") {
+    sWin.classList.remove("hidden"); bWin.classList.add("hidden"); bWin.classList.remove("flex");
+    mS.className = "px-3 py-1 rounded-md font-semibold cursor-pointer transition-all bg-[var(--primary)] text-[var(--primary-foreground)]";
+    mB.className = "px-3 py-1 rounded-md font-medium cursor-pointer transition-all text-[var(--muted-foreground)]";
+  } else {
+    sWin.classList.add("hidden"); bWin.classList.remove("hidden"); bWin.classList.add("flex");
+    mB.className = "px-3 py-1 rounded-md font-semibold cursor-pointer transition-all bg-[var(--primary)] text-[var(--primary-foreground)]";
+    mS.className = "px-3 py-1 rounded-md font-medium cursor-pointer transition-all text-[var(--muted-foreground)]";
+  }
+}
+document.getElementById("modeSettings").onclick = () => setMode("settings");
+document.getElementById("modeBuilder").onclick = () => setMode("builder");
+
+document.getElementById("rnCloseBtn").onclick = closeReleaseNotesModal;
+document.getElementById("rnModalBackdrop").onclick = e => { if (e.target.id === "rnModalBackdrop") closeReleaseNotesModal(); };
+document.getElementById("rnSearch").oninput = e => { state.rn.search = e.target.value; renderReleaseNotesModal(); };
+
+function openDetailedStatsModal() {
+  const data = [
+    ["Mon", 6.2, 1.8, 0.3, 1.4, 72, 24, 21, "42m"],
+    ["Tue", 5.5, 2.4, 0.5, 1.9, 80, 31, 27, "1h 12m"],
+    ["Wed", 7.1, 1.5, 0.2, 1.1, 65, 19, 17, "38m"],
+    ["Thu", 4.8, 2.9, 0.4, 2.3, 88, 34, 30, "1h 31m"],
+    ["Fri", 6.9, 2.2, 0.4, 1.7, 76, 26, 22, "55m"],
+    ["Sat", 8.2, 3.1, 0.6, 2.5, 91, 39, 34, "1h 48m"],
+    ["Sun", 3.4, 1.2, 0.1, 0.9, 54, 16, 15, "29m"]
+  ];
+  document.getElementById("detailedBars").innerHTML = data.map(([d,a,dm,mn,bk]) => `
+    <div class="flex-1 flex flex-col items-center gap-1.5 h-full justify-end">
+      <div class="w-full max-w-[52px] flex items-end justify-center gap-1 h-full">
+        <div class="w-2.5 rounded-t bg-slate-600" style="height:${a*14}px" title="${d} Active: ${a}h"></div>
+        <div class="w-2.5 rounded-t" style="height:${dm*28}px; background:#00C4C4;" title="${d} Idle Dim: ${dm}h"></div>
+        <div class="w-2.5 rounded-t bg-amber-400" style="height:${mn*45}px" title="${d} Manual: ${mn}h"></div>
+        <div class="w-2.5 rounded-t bg-indigo-400" style="height:${bk*28}px" title="${d} Blackout: ${bk}h"></div>
+      </div>
+      <span class="text-xs text-slate-400">${d}</span>
+    </div>`).join("");
+  document.getElementById("detailedRows").innerHTML = data.map(([d,a,dm,mn,bk,p,tr,w,lg]) =>
+    `<tr><td>${d}</td><td class="text-right font-mono">${a}h</td><td class="text-right font-mono">${dm}h</td><td class="text-right font-mono">${mn}h</td><td class="text-right font-mono">${bk}h</td><td class="text-right font-mono">${p}%</td><td class="text-right font-mono">${tr}</td><td class="text-right font-mono">${w}</td><td class="text-right font-mono">${lg}</td></tr>`
+  ).join("");
+  document.getElementById("statsModalBackdrop").classList.add("open");
+}
+document.getElementById("statsCloseBtn").onclick = () => document.getElementById("statsModalBackdrop").classList.remove("open");
+document.getElementById("statsModalBackdrop").onclick = e => { if (e.target.id === "statsModalBackdrop") document.getElementById("statsModalBackdrop").classList.remove("open"); };
+document.getElementById("footerUpdateBtn").onclick = openReleaseNotesModal;
+syncFooterUpdateBanner();
+
+window.addEventListener("keydown", e => {
+  if (e.key === "Escape") {
+    closeReleaseNotesModal();
+    document.getElementById("statsModalBackdrop").classList.remove("open");
+  }
+  if (!state.hotkeys.capturing) return;
+  e.preventDefault();
+  if (["Control","Alt","Shift","Meta"].includes(e.key)) return;
+  const parts = [];
+  if (e.ctrlKey) parts.push("Ctrl");
+  if (e.altKey) parts.push("Alt");
+  if (e.shiftKey) parts.push("Shift");
+  parts.push(e.key.length === 1 ? e.key.toUpperCase() : e.key);
+  state.hotkeys[state.hotkeys.capturing] = parts.join("+");
+  state.hotkeys.capturing = null;
+  markDirty();
+  renderBody();
+});
+
+document.querySelectorAll(".accent-swatch").forEach(b => {
+  b.onclick = () => { state.accent = b.dataset.accent; applyWindowTheme(); };
+});
+document.getElementById("customAccentPicker").oninput = e => { state.accent = e.target.value; applyWindowTheme(); };
+document.getElementById("customBgPicker").oninput = e => {
+  state.customBg = e.target.value;
+  state.backdrop = "none";
+  applyWindowTheme();
+};
+document.getElementById("resetBgQuick").onclick = () => {
+  state.customBg = "";
+  applyWindowTheme();
+  if (state.tab === "general") renderBody();
+};
+document.getElementById("quickThemeBtn").onclick = () => {
+  state.dark = !state.dark; state.customBg = ""; applyWindowTheme(); if (state.tab === "general") renderBody();
+};
+
+// Universal Floating Hover Tooltips (covers every control, button, switch, slider, tab & Auto-Builder)
+const floatTipEl = document.getElementById("floatTip");
+let tipTimer = null;
+const FALLBACK_TIPS = {
+  "Apply": "Saves and applies pending changes without closing Settings.",
+  "Save & Close": "Applies all pending changes and closes the Settings window.",
+  "Cancel": "Discards any unsaved changes and closes Settings.",
+  "Reset This Tab": "Resets only the current tab's controls back to default values.",
+  "Test Dim (3s)": "Previews this dim level and fade speed for 3 seconds.",
+  "Reset Defaults": "Restores the default settings for this section.",
+  "Move Up": "Moves the selected item up one position.",
+  "Move Down": "Moves the selected item down one position.",
+  "Keep / Hide": "Toggles whether this item appears in the system tray menu.",
+  "Reset Order": "Restores the default tray menu order and visibility.",
+  "Open Config Folder": "Opens the folder containing your settings and backup files.",
+  "Back Up Now": "Creates a dated backup copy of your current applied settings.",
+  "Restore Backup": "Restores settings from a previous backup folder.",
+  "Export Settings": "Exports all settings, presets, zones, and automation rules into one file.",
+  "Import Settings": "Imports an exported settings bundle after creating a safety backup.",
+  "Choose...": "Opens a visual picker of currently running apps.",
+  "Clear": "Clears this hotkey binding.",
+  "Play": "Plays a preview of the selected notification sound.",
+  "Test": "Tests this action immediately.",
+  "Test Popup": "Previews the Pixel Refresh reminder popup on the selected monitor.",
+  "Mark Pixel Refreshed": "Resets the active time counter after you run your monitor's pixel refresh.",
+  "Check for Updates": "Checks GitHub for a newer signed OLED Engine release.",
+  "☕ Support on Ko-fi": "Optional link to support development on Ko-fi.",
+  "View All Patch Notes ↗": "Opens the full searchable release notes window.",
+  "Open Error Log": "Opens logs\\errors.log to view captured runtime errors.",
+  "Open Logs Folder": "Opens the logs folder.",
+  "Submit a Feature": "Opens the GitHub feature request page.",
+  "Report a Bug": "Opens the GitHub bug report page.",
+  "Compile & Launch": "Compiles OLED-Engine.exe, signs it, and launches it immediately.",
+  "Compile Only": "Compiles and signs OLED-Engine.exe without launching it.",
+  "Hide Window": "Hides Auto-Builder to the system tray.",
+  "Set Source": "Updates APP_VERSION in OLED Engine.ahk to the selected base version.",
+  "Release Help (Repo + GitHub Release Checklist)": "Opens the step-by-step release checklist.",
+  "Test Game Mode": "Immediately enters Game Mode to test closing apps and switching G-Sync OFF.",
+  "Test Restore": "Exits Game Mode, restores G-Sync ON, and reopens closed apps.",
+  "Setup Guide (?)": "Opens instructions for exporting G-Sync ON/OFF .nip profiles.",
+  "Window States...": "Choose when each app's zones are shown (Windowed, Maximized, Fullscreen).",
+  "Add Zones...": "Click an app window and draw rectangle or freeform dim zones.",
+  "Remove Zone": "Removes the selected zone.",
+  "Remove App": "Removes the selected app and all of its zones.",
+  "Preview (3 s)": "Shows every zone for 3 seconds using the values on this tab.",
+  "Export CSV": "Exports the displayed usage stats to a CSV file.",
+  "Copy Summary": "Copies a text summary of the displayed usage stats to the clipboard."
+};
+function resolveTip(target) {
+  if (!target) return "";
+  const dt = target.closest("[data-tip]");
+  if (dt && dt.dataset.tip) return dt.dataset.tip;
+  const tt = target.closest("[title]");
+  if (tt && tt.getAttribute("title")) return tt.getAttribute("title");
+  const btn = target.closest("button");
+  if (btn) {
+    const label = btn.textContent.trim();
+    if (FALLBACK_TIPS[label]) return FALLBACK_TIPS[label];
+    if (btn.classList.contains("oled-tab")) return `Switch to the ${label} tab.`;
+  }
+  return "";
+}
+function hideFloatTip() {
+  clearTimeout(tipTimer);
+  floatTipEl.classList.remove("show");
+  setTip("");
+}
+document.addEventListener("pointerover", e => {
+  const txt = resolveTip(e.target);
+  if (!txt) { hideFloatTip(); return; }
+  setTip(txt);
+  clearTimeout(tipTimer);
+  tipTimer = setTimeout(() => {
+    floatTipEl.textContent = txt;
+    const pad = 12;
+    const x = Math.min(window.innerWidth - 316, Math.max(pad, e.clientX + 12));
+    const y = Math.min(window.innerHeight - 60, Math.max(pad, e.clientY + 16));
+    floatTipEl.style.left = x + "px";
+    floatTipEl.style.top = y + "px";
+    floatTipEl.classList.add("show");
+  }, 180);
+});
+document.addEventListener("pointermove", e => {
+  if (!floatTipEl.classList.contains("show")) return;
+  const x = Math.min(window.innerWidth - 316, Math.max(12, e.clientX + 12));
+  const y = Math.min(window.innerHeight - 60, Math.max(12, e.clientY + 16));
+  floatTipEl.style.left = x + "px";
+  floatTipEl.style.top = y + "px";
+});
+document.addEventListener("pointerout", e => {
+  if (!e.relatedTarget || !resolveTip(e.relatedTarget)) hideFloatTip();
+});
+document.addEventListener("pointerdown", hideFloatTip);
+
+document.getElementById("btnResetTab").onclick = () => showToast(`Reset ${TABS.find(t=>t.id===state.tab).label} to Defaults`);
+document.getElementById("btnApply").onclick = () => { clearDirty(); showToast("Settings Applied"); };
+document.getElementById("btnSaveClose").onclick = () => { clearDirty(); showToast("Settings Saved"); };
+document.getElementById("btnCancel").onclick = () => { clearDirty(); showToast("Changes Discarded"); };
+
+// Window Minimize / Maximize / Restore controls (both Settings & Auto-Builder)
+const minDock = document.getElementById("minDock");
+const minDockLabel = document.getElementById("minDockLabel");
+function bindWinChrome(winId, minBtnId, maxBtnId, closeBtnId, label) {
+  const win = document.getElementById(winId);
+  const btnMin = document.getElementById(minBtnId);
+  const btnMax = document.getElementById(maxBtnId);
+  const btnClose = document.getElementById(closeBtnId);
+  btnMin.onclick = () => {
+    win.classList.add("anim-resize", "minimized");
+    minDockLabel.textContent = `${label} (Click to Restore)`;
+    minDock.classList.add("show");
+  };
+  btnMax.onclick = () => {
+    win.classList.add("anim-resize");
+    const isMax = win.classList.toggle("maximized");
+    btnMax.textContent = isMax ? "❐" : "□";
+    btnMax.title = isMax ? "Restore Size" : "Maximize";
+    setTimeout(() => win.classList.remove("anim-resize"), 260);
+  };
+  btnClose.onclick = () => showToast(`${label} Closed`);
+
+  // 8-direction edge & corner drag resizing
+  win.querySelectorAll("[data-rz]").forEach(handle => {
+    handle.addEventListener("pointerdown", e => {
+      if (win.classList.contains("maximized")) return;
+      e.preventDefault();
+      const dir = handle.dataset.rz;
+      const startX = e.clientX, startY = e.clientY;
+      const rect = win.getBoundingClientRect();
+      const startW = rect.width, startH = rect.height;
+      win.style.maxWidth = "none";
+      const onMove = ev => {
+        const dx = ev.clientX - startX;
+        const dy = ev.clientY - startY;
+        let newW = startW, newH = startH;
+        if (dir.includes("e")) newW = startW + dx;
+        if (dir.includes("w")) newW = startW - dx;
+        if (dir.includes("s")) newH = startH + dy;
+        if (dir.includes("n")) newH = startH - dy;
+        win.style.width = Math.max(560, Math.min(window.innerWidth - 20, newW)) + "px";
+        win.style.height = Math.max(360, Math.min(window.innerHeight - 40, newH)) + "px";
+      };
+      const onUp = () => {
+        window.removeEventListener("pointermove", onMove);
+        window.removeEventListener("pointerup", onUp);
+      };
+      window.addEventListener("pointermove", onMove);
+      window.addEventListener("pointerup", onUp);
+    });
+  });
+}
+bindWinChrome("oledWin", "sBtnMin", "sBtnMax", "sBtnClose", "OLED Engine");
+bindWinChrome("builderWin", "bBtnMin", "bBtnMax", "bBtnClose", "Auto-Builder");
+minDock.onclick = () => {
+  const target = document.getElementById(state.appMode === "settings" ? "oledWin" : "builderWin");
+  target.classList.add("anim-resize");
+  target.classList.remove("minimized");
+  minDock.classList.remove("show");
+  setTimeout(() => target.classList.remove("anim-resize"), 260);
+};
+
+// Reverse countdown ticker (Right -> Left draining to 0 s)
+setInterval(() => {
+  if (!state.simRunning || state.appMode !== "settings") return;
+  state.simElapsed++;
+  if (state.tab === "mon1" || state.tab === "mon2") {
+    const key = state.tab;
+    const m = state[key];
+    if (!m.auto) return;
+    const delay = (m.hdrSdr && m.isHdr) ? m.hdrDesk : m.sdrDesk;
+    if (delay <= 0) return;
+    const elapsed = state.simElapsed % delay;
+    const remain = delay - elapsed;
+    const remainPct = Math.max(0, Math.min(100, Math.round((remain / delay) * 100)));
+    const isRed = remain <= 3;
+    const isGentle = m.gentle && remain <= 5;
+    const cd = document.getElementById("liveCountdown_" + key);
+    const bar = document.getElementById("liveBar_" + key);
+    const st = document.getElementById("liveState_" + key);
+    if (cd) { cd.textContent = `${remain} s`; cd.classList.toggle("text-red-400", isRed); }
+    if (st) st.textContent = isGentle ? "Gentle Dim" : "Active";
+    if (bar) {
+      bar.style.width = remainPct + "%";
+      bar.style.background = isRed ? "var(--win-danger)" : isGentle ? "var(--win-warn)" : "var(--accent)";
+    }
+  }
+}, 1000);
+
+// Host bridge when running inside OLED Engine (WebView2)
+function postHost(msg) {
+  try {
+    if (window.chrome && window.chrome.webview && window.chrome.webview.postMessage) {
+      window.chrome.webview.postMessage(msg);
+    }
+  } catch (e) {}
+}
+window.oledApplyHostState = function(host) {
+  if (!host) return;
+  if (typeof host.dark === "boolean") state.dark = host.dark;
+  if (host.accent) state.accent = host.accent;
+  if (typeof host.customBg === "string") state.customBg = host.customBg;
+  if (host.backdrop) state.backdrop = host.backdrop;
+  for (const k of ["mon1", "mon2", "browser", "care", "general"]) {
+    if (host[k]) Object.assign(state[k], host[k]);
+  }
+  applyWindowTheme();
+  renderBody(false);
+};
+function buildStatePatch() {
+  const lines = [
+    `dark=${!!state.dark}`,
+    `accent=${state.accent}`,
+    `customBg=${state.customBg || ""}`,
+    `backdrop=${state.backdrop || "micaalt"}`
+  ];
+  for (const grp of ["mon1", "mon2", "browser", "care", "general"]) {
+    const obj = state[grp];
+    if (!obj) continue;
+    for (const [k, v] of Object.entries(obj)) {
+      if (typeof v === "boolean" || typeof v === "number" || typeof v === "string") {
+        lines.push(`${grp}.${k}=${v}`);
+      }
+    }
+  }
+  return lines.join("\n");
+}
+// Hook real AHK actions (two-way sync!)
+const origApply = document.getElementById("btnApply").onclick;
+document.getElementById("btnApply").onclick = () => { if (origApply) origApply(); postHost("patch:" + buildStatePatch()); };
+const origSave = document.getElementById("btnSaveClose").onclick;
+document.getElementById("btnSaveClose").onclick = () => { if (origSave) origSave(); postHost("save:" + buildStatePatch()); };
+document.getElementById("sBtnClose").onclick = () => postHost("close");
+document.getElementById("btnCancel").onclick = () => postHost("close");
+postHost("ready");
+
+applyWindowTheme();
+setMode("settings");
+renderTabs();
+renderBody();
+renderAutoBuilder();
+wireAutoBuilder();
+updateFooterMonitor();
+</script>
+</body>
+</html>

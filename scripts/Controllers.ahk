@@ -5,14 +5,17 @@
 ;     1) XInput pads (Xbox / standard PC controllers, slots 0..3)
 ;     2) Valve / Steam Controller native HID (VID_28DE, incl. PID_1304 puck)
 ;     3) Generic HID Joysticks / Gamepads (Usage Page 0x01, Usage 0x04 / 0x05)
+;     4) Sony PlayStation controllers (VID_054C, see CtrlSonyPids): games read these through SDL / libScePad, never XInput.
+;        Matched by product ID so a pad whose HID collection is not a plain gamepad (adapter, Move wand) is still found, and the
+;        known report layouts are trimmed to the buttons / sticks / triggers so rolling counters and timestamps cannot count as input.
 ;
 ;   Switch off HID detection with:  [General] ControllerHidDetect=0  in settings.ini
-;   Public function:  IsAnyControllerActive()
+;   Public function:  IsAnyControllerActive(&lastPackets)
 ; ==============================================================================
 
 global Controller_Hid_Detect := true
 global ctrlLastHidActiveTick := 0
-global ctrlHidDevices := Map()     ; hDevice -> {isValve, isPad}
+global ctrlHidDevices := Map()     ; hDevice -> false (ignored) / true (Valve or generic pad) / Sony product ID (a number, never 0)
 global ctrlHidState := Map()       ; "hDev|reportId|len" -> {prev, len, chg, born, last}
 global ctrlHidReports := 0
 global ctrlHidActives := 0
@@ -49,12 +52,75 @@ CtrlGetDeviceInfo(hDev) {
     }
 }
 
+; [sony-pads] Product IDs of Sony pads that talk plain HID (VID_054C). Other VID_054C devices (headsets, cameras, ...) are NOT listed
+; on purpose. Kind: "ds3" DualShock 3 / Sixaxis, "ds4" DualShock 4 (+ wireless adapter), "ds5" DualSense (+ Edge), "" no known layout.
+CtrlSonyPids() {
+    static m := Map(
+        0x0268, "ds3",     ; DualShock 3 / Sixaxis
+        0x05C4, "ds4",     ; DualShock 4 (first generation)
+        0x09CC, "ds4",     ; DualShock 4 (second generation)
+        0x0BA0, "ds4",     ; DualShock 4 USB wireless adapter
+        0x0CE6, "ds5",     ; DualSense
+        0x0DF2, "ds5",     ; DualSense Edge
+        0x0CDA, "",        ; PlayStation Classic controller
+        0x03D5, "",        ; PlayStation Move motion controller (ZCM1)
+        0x0C5E, "",        ; PlayStation Move motion controller (ZCM2)
+        0x042F, ""         ; PlayStation Move navigation controller
+    )
+    return m
+}
+
 CtrlIsSupportedHid(info) {
     if !info
         return false
+    if (info.vid = 0x054C && CtrlSonyPids().Has(info.pid))
+        return info.pid    ; a number: the analysis below looks up the report layout from it
     isValve := (info.vid = 0x28DE)
     isGenericPad := (info.page = 0x01 && (info.usage = 0x04 || info.usage = 0x05))
     return isValve || isGenericPad
+}
+
+; [sony-pads] Which bytes of one input report carry buttons / sticks / triggers. Everything else (touchpad fingers, gyro, accelerometer,
+; battery, rolling counters, timestamps) is left out, because a pad lying on the desk keeps changing those. Offsets follow the Linux
+; hid-playstation / hid-sony drivers. from / to = first and last byte that count, masks = byte index -> bits that count (0 = none).
+; Returns false for a report it does not know: the caller then falls back to the normal "learn which bytes are noisy" analysis.
+CtrlSonyLayout(pid, rid, len, &from, &to, &masks) {
+    kind := CtrlSonyPids()[pid]
+    masks := Map()
+    if (kind = "ds4") {
+        if (rid = 0x01) {               ; USB and the short Bluetooth report: id, LX LY RX RY, 2 button bytes, PS / touchpad byte, L2 R2
+            from := 1, to := 9
+            masks[7] := 0x03            ; upper 6 bits of this byte are a frame counter
+            return true
+        }
+        if (rid = 0x11 && len >= 14) {  ; full Bluetooth report: id, 2 header bytes, then the same block
+            from := 3, to := 11
+            masks[9] := 0x03
+            return true
+        }
+    } else if (kind = "ds5") {
+        if (rid = 0x01 && len > 10) {   ; USB: id, LX LY RX RY L2 R2, counter, 3 button bytes
+            from := 1, to := 10
+            masks[7] := 0
+            return true
+        }
+        if (rid = 0x01) {               ; short Bluetooth report (same layout as DualShock 4)
+            from := 1, to := 9
+            masks[7] := 0x03
+            return true
+        }
+        if (rid = 0x31 && len >= 12) {  ; full Bluetooth report: id, sequence byte, then the USB block
+            from := 2, to := 11
+            masks[8] := 0
+            return true
+        }
+    } else if (kind = "ds3") {
+        if (rid = 0x01 && len >= 42) {  ; id, buttons, sticks, pressure values; motion sensors start later
+            from := 2, to := 40
+            return true
+        }
+    }
+    return false
 }
 
 CtrlRefreshHidDevices(*) {
@@ -86,6 +152,8 @@ CtrlRefreshHidDevices(*) {
             devices[hDev] := supported
             if supported
                 usages[info.page "|" info.usage] := [info.page, info.usage]
+            if (supported > 1)
+                try DebugLogEvent("Controllers HID: Sony pad VID_054C PID_" Format("{:04X}", info.pid) ", usage page 0x" Format("{:X}", info.page) " usage 0x" Format("{:X}", info.usage))
         }
 
         ctrlHidDevices := devices
@@ -118,7 +186,7 @@ CtrlOnRawInput(wParam, lParam, msg, hwnd) {
 
     hDev := NumGet(buf, 8, "Ptr")
     if !ctrlHidDevices.Has(hDev)
-        ctrlHidDevices[hDev] := CtrlIsSupportedHid(CtrlGetDeviceInfo(hDev))
+        ctrlHidDevices[hDev] := CtrlIsSupportedHid(CtrlGetDeviceInfo(hDev))    ; false / true / Sony product ID
     if !ctrlHidDevices[hDev]
         return
 
@@ -129,14 +197,14 @@ CtrlOnRawInput(wParam, lParam, msg, hwnd) {
     count := Min(count, (r - hdr - 8) // sizeHid)
 
     Loop count
-        CtrlAnalyzeHidReport(hDev, buf.Ptr + hdr + 8 + (A_Index - 1) * sizeHid, sizeHid)
+        CtrlAnalyzeHidReport(hDev, buf.Ptr + hdr + 8 + (A_Index - 1) * sizeHid, sizeHid, 0, (ctrlHidDevices[hDev] > 1) ? ctrlHidDevices[hDev] : 0)
 }
 
 ; Per-byte adaptive noise filter:
 ;   - Quiet bytes (buttons, resting sticks) trigger on any change.
 ;   - Always-changing bytes (gyro, timestamps, rolling counters) only trigger on jumps > 24.
 ;   - First 2 seconds after a report stream starts only calibrate noise scores.
-CtrlAnalyzeHidReport(hDev, p, len, nowOverride := 0) {
+CtrlAnalyzeHidReport(hDev, p, len, nowOverride := 0, sonyPid := 0) {
     global ctrlHidState, ctrlLastHidActiveTick, ctrlHidReports, ctrlHidActives
     now := nowOverride ? nowOverride : A_TickCount
     key := hDev "|" NumGet(p, 0, "UChar") "|" len
@@ -158,19 +226,33 @@ CtrlAnalyzeHidReport(hDev, p, len, nowOverride := 0) {
         return false
     st.last := now
 
+    ; [sony-pads] a known Sony report is trimmed to its button / stick / trigger bytes (everything else is ignored)
+    from := 0, to := len - 1, masks := Map()
+    if sonyPid
+        CtrlSonyLayout(sonyPid, NumGet(p, 0, "UChar"), len, &from, &to, &masks)
+    to := Min(to, len - 1)
+
     prevPtr := st.prev.Ptr
     active := false
     Loop len {
         i := A_Index - 1
         c := NumGet(p, i, "UChar")
         o := NumGet(prevPtr, i, "UChar")
+        if (i < from || i > to) {
+            NumPut("UChar", c, prevPtr, i)    ; keep the copy current, but never count it
+            continue
+        }
+        if masks.Has(i) {
+            c &= masks[i]
+            o &= masks[i]
+        }
         score := st.chg[i + 1]
         if (c != o) {
             d := Abs(c - o)
             d := Min(d, 256 - d)  ; treat 255 -> 0 counter wrap as step 1
             if (score < 8 || d > 24)
                 active := true
-            NumPut("UChar", c, prevPtr, i)
+            NumPut("UChar", NumGet(p, i, "UChar"), prevPtr, i)
             score := score * 0.98 + 1
         } else {
             score := score * 0.98
@@ -197,9 +279,9 @@ IsHidControllerActive() {
 }
 
 ; Call this from IdleEngine.ahk instead of separate XInput + Steam checks.
-; Expects IsGamepadDeliberate() from IdleEngine.ahk.
-IsAnyControllerActive() {
-    if IsGamepadDeliberate()
+; Expects IsGamepadDeliberate(&lastPackets) from IdleEngine.ahk.
+IsAnyControllerActive(&lastPackets) {
+    if IsGamepadDeliberate(&lastPackets)
         return true
     return IsHidControllerActive()
 }

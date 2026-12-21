@@ -981,4 +981,4 @@ ParseTrayMenuConfig() {
         }
     }
     TrayMenuItems := parsed
-}
+}

@@ -24,14 +24,16 @@ ResetDimOnlyIdleTimers(now := 0) {
     }
 }
 
-; A held button can leave the packet number unchanged. Ignore analog noise by magnitude.
-IsGamepadDeliberate() {
+; A held button or stick can leave the packet number unchanged, so the current state is read on every call and only analog noise
+; is ignored (by magnitude). The &lastPackets parameter stays because Controllers.ahk (IsAnyControllerActive) still passes it.
+IsGamepadDeliberate(&lastPackets) {
     static xinputDll := LoadXInputLibrary()
     static nextProbe := [0, 0, 0, 0]
     if !xinputDll {
         return false
     }
     stateBuf := Buffer(16, 0)
+    active := false
     now := A_TickCount
     Loop 4 {
         i := A_Index
@@ -40,6 +42,7 @@ IsGamepadDeliberate() {
         }
         res := DllCall(xinputDll "\XInputGetState", "UInt", i - 1, "Ptr", stateBuf.Ptr, "UInt")
         if (res = 0) {
+            lastPackets[i] := NumGet(stateBuf, 0, "UInt")
             btn := NumGet(stateBuf, 4, "UShort")
             lt := NumGet(stateBuf, 6, "UChar")
             rt := NumGet(stateBuf, 7, "UChar")
@@ -48,13 +51,13 @@ IsGamepadDeliberate() {
             rx := NumGet(stateBuf, 12, "Short")
             ry := NumGet(stateBuf, 14, "Short")
             if (btn != 0 || lt > 40 || rt > 40 || Abs(lx) > 12000 || Abs(ly) > 12000 || Abs(rx) > 12000 || Abs(ry) > 12000) {
-                return true
+                active := true
             }
         } else {
             nextProbe[i] := now + 3000   ; empty slot: ask again in 3 s
         }
     }
-    return false
+    return active
 }
 
 CheckIdleActivity(resetBaseline := false) {
@@ -111,6 +114,7 @@ CheckIdleActivityCore(resetBaseline) {
     }
     global lastPrimaryActiveTick, lastDesktopIconActiveTick, lastExtraActiveTick
     global wasOnExtraMonitor
+    global lastGamepadPackets
     global Primary_Auto_Enabled, Comp_Game_Auto_SDR_Enabled, Extra_Auto_Enabled, Extra_Comp_Game_Auto_SDR, Desktop_Hide_Enabled, Desktop_Idle_Sec
     global switchedToSdrForCompGame, lastDebugStateSig
     static wasCompGameRunning := false
@@ -215,12 +219,21 @@ curTimeIdle := A_TimeIdlePhysical
     inputHappened := (!kbQuiet && (curTimeIdle < prevTimeIdle)) || mouseClicked
     prevTimeIdle := curTimeIdle
 
-    if (!inputHappened && IsAnyControllerActive()) {
-        inputHappened := true
-    }
+
+if (!inputHappened && IsAnyControllerActive(&lastGamepadPackets)) {
+    inputHappened := true
+}
     mouseMoved := hasCursorPos && (curX != lastMouseX || curY != lastMouseY)
     onExtraNow := hasCursorPos ? IsPointOnExtraMonitor(curX, curY) : false
     activeExtraMon := hasCursorPos ? GetExtraMonitorAtPoint(curX, curY) : 0
+    ; [game-pointer] mouse move / click / scroll while a game on another monitor has the foreground = the game's input; credit the game's monitor
+    if (hasCursorPos && (mouseMoved || mouseClicked)) {
+        gameDriftMon := GetGamePointerDriftMon(curX, curY)
+        if (gameDriftMon > 0) {
+            onExtraNow     := (gameDriftMon != MonitorGetPrimary())
+            activeExtraMon := onExtraNow ? gameDriftMon : 0
+        }
+    }
 
     ; Display / HDR topology changes can nudge the cursor without any user input -> ignore those moves
     displaySettling := (now - lastDisplayChangeTick) < DISPLAY_SETTLE_MS

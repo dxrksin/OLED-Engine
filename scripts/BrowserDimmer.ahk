@@ -988,50 +988,68 @@ BuildBrowserTab(g, dark, tabIdx := 4, tabs := "") {
     lay := SettingsLayout
     st := Map("prev", (Browser_Dim_Percent < 100) ? Browser_Dim_Percent : 75)
 
+    ; ---- Layout: master switch, then four cards top to bottom (When to Dim / Dim Level & Fade / Coverage / Per-Browser), How It Works last ----
     chkOn := g.AddCheckbox("x" lay.bx " y46 w" (lay.bw - 8) " Checked" Browser_Dim_Enabled, "Dim browser tabs && toolbar when idle")
     StyleControlTheme(chkOn, dark)
     chkOn.SetFont("s9.5 bold " (dark ? "cFFFFFF" : "c000000"), "Segoe UI")
 
-    AddSectionBox(g, lay.bx, 72, lay.bw, 96, "Idle Delay && Size", dark)
-    tDelay := g.AddText("x" lay.ix " y99 w" lay.lblW " +0x100", "Dim after (s)")
-    edtDelay := g.AddEdit("x" lay.e1 " y96 w" lay.edW " Number Limit4")
+    ; card 1: when to dim (delay + video-only on ONE row)
+    AddSectionBox(g, lay.bx, 74, lay.bw, 54, "When to Dim", dark)
+    tDelay := g.AddText("x" lay.ix " y101 w100 +0x100", "Dim after (s)")
+    edtDelay := g.AddEdit("x" (lay.ix + 104) " y98 w" lay.edW " Number Limit4")
     udDelay := g.AddUpDown("+0x80 Range0-3600", Browser_Dim_Delay_Sec)
-    chkVid := g.AddCheckbox("x" lay.ix " y132 w" (lay.c2x + 12 - lay.ix) " Checked" Browser_Dim_VideoOnly, "Only while a video is playing on the browser's monitor")
+    chkVid := g.AddCheckbox("x" (lay.ix + 232) " y99 w" (lay.ir - lay.ix - 232) " Checked" Browser_Dim_VideoOnly, "Only while a video is playing on the browser's monitor")
 
-    AddSectionBox(g, lay.bx, 176, lay.bw, 166, "Dim Level && Fade  (0% = Disabled)", dark)
-    tLvl := g.AddText("x" lay.ix " y202 w" lay.dLblW " +0x100", "Dim Level")
-    sld := g.AddSlider("x" lay.dSldX " y200 w" lay.dSldW " NoTicks ToolTip +AltSubmit Range0-100", Browser_Dim_Percent)
-    txtPct := g.AddText("x" lay.dPctX " y202 w44 +0x100", Browser_Dim_Percent "%")
-    chkBlk := g.AddCheckbox("x" lay.dChkX " y201 w" lay.dChkW " Checked" (Browser_Dim_Percent = 100), "Blackout")
+    ; card 2: how it looks
+    AddSectionBox(g, lay.bx, 134, lay.bw, 154, "Dim Level && Fade  (0% = Disabled)", dark)
+    tLvl := g.AddText("x" lay.ix " y160 w" lay.dLblW " +0x100", "Dim Level")
+    sld := g.AddSlider("x" lay.dSldX " y158 w" lay.dSldW " NoTicks ToolTip +AltSubmit Range0-100", Browser_Dim_Percent)
+    txtPct := g.AddText("x" lay.dPctX " y160 w44 +0x100", Browser_Dim_Percent "%")
+    chkBlk := g.AddCheckbox("x" lay.dChkX " y159 w" lay.dChkW " Checked" (Browser_Dim_Percent = 100), "Blackout")
 
-    tFade := g.AddText("x" lay.ix " y234 w" lay.dLblW " +0x100", "Fade Speed")
-    sldFade := g.AddSlider("x" lay.dSldX " y232 w" lay.dSldW " NoTicks ToolTip +AltSubmit Range0-2000", Browser_Dim_Fade_Ms)
-    txtFade := g.AddText("x" lay.dPctX " y234 w" (lay.ir - lay.dPctX) " +0x100", FormatBrowserFade(Browser_Dim_Fade_Ms))
+    tFade := g.AddText("x" lay.ix " y192 w" lay.dLblW " +0x100", "Fade Speed")
+    sldFade := g.AddSlider("x" lay.dSldX " y190 w" lay.dSldW " NoTicks ToolTip +AltSubmit Range0-2000", Browser_Dim_Fade_Ms)
+    txtFade := g.AddText("x" lay.dPctX " y192 w" (lay.ir - lay.dPctX) " +0x100", FormatBrowserFade(Browser_Dim_Fade_Ms))
 
-    div := g.AddText("x" lay.ix " y266 w" lay.iw " h2 0x10")
-    btnTest := g.AddButton("x" lay.ix " y276 w132 h26", "Test Dim (3s)")
-    btnReset := g.AddButton("x" (lay.ir - lay.rstW) " y276 w" lay.rstW " h26", "Reset Defaults")
-    txtStat := g.AddText("x" lay.ix " y312 w" lay.iw " h20 +0x100", "")
+    div := g.AddText("x" lay.ix " y224 w" lay.iw " h2 0x10")
+    btnTest := g.AddButton("x" lay.ix " y234 w132 h26", "Test Dim (3s)")
+    btnReset := g.AddButton("x" (lay.ir - lay.rstW) " y234 w" lay.rstW " h26", "Reset Defaults")
+    txtStat := g.AddText("x" lay.ix " y266 w" lay.iw " h18 +0x100", "")
 
     for c in [tDelay, edtDelay, udDelay, chkVid, tLvl, sld, txtPct, chkBlk, tFade, sldFade, txtFade, div, btnTest, btnReset] {
         StyleControlTheme(c, dark)
     }
     StyleControlTheme(txtStat, dark, true)
 
-    boxHelp := AddSectionBox(g, lay.bx, 346, lay.bw, 62, "How It Works", dark)
-    helpY := 366
+    ; "How It Works" sits at the bottom of the tab. Its lines are measured first so the last card can end right above it.
+    helpTxt := []
+    helpH := 24
     for line in ["• Covers only tabs, address bar, and bookmarks; wakes on hover, menus, or address-bar shortcuts."
         , "• Hidden in fullscreen. Fallback height applies to Firefox; add missing .exe names on General."] {
-        t := g.AddText("x" lay.ix " y" helpY " w" lay.iw " +0x100", line)
-        StyleControlTheme(t, dark, true)
-        t.GetPos(, , , &lineH)
-        helpY += lineH + 3
+        ht := g.AddText("x" lay.ix " y0 w" lay.iw " +0x100", line)
+        StyleControlTheme(ht, dark, true)
+        ht.GetPos(, , , &lineH)
+        helpTxt.Push(ht)
+        helpH += lineH + 3
     }
-    boxHelp.Move(, , , helpY - 346 + 4)
-    ; the Fallback height box and the "Force fallback height" switch (logic lives in Zone Dimming) are drawn in the top box
-    ZoneDimming.BuildBrowserTabUI(g, tabs, tabIdx, lay.bx, helpY + 10, lay.bw
-        , { lx: lay.c2x, ly: 99, lw: lay.lblW, ex: lay.e2, ey: 96, ew: lay.edW
-        , mx: lay.c2x + 14, my: 132, mw: lay.ir - (lay.c2x + 14) })
+    tabBottom := 682
+    try {
+        tabs.GetPos(&tabX, &tabY, &tabW, &tabH)
+        if (tabH > 0) {
+            tabBottom := tabY + tabH - 12
+        }
+    }
+    helpY := tabBottom - helpH
+    AddSectionBox(g, lay.bx, helpY, lay.bw, helpH, "How It Works", dark)
+    textY := helpY + 20
+    for ht in helpTxt {
+        ht.Move(lay.ix, textY)
+        ht.GetPos(, , , &lineH)
+        textY += lineH + 3
+    }
+
+    ; cards 3 and 4 (monitor / toolbar coverage and the per-browser editor) are built by Zone Dimming; the last one ends above "How It Works"
+    ZoneDimming.BuildBrowserTabUI(g, tabs, tabIdx, lay.bx, 294, lay.bw, { perY: 408, perBottom: helpY - 6 })
 
     RegisterTip(chkOn, "Master switch for the browser toolbar dimmer. Click Apply or Save & Close to use your changes.")
     RegisterTip(edtDelay, "Seconds the toolbar must be unused before it dims.")

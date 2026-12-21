@@ -438,6 +438,33 @@ GetPrimaryContext(snap := "") {
     return GetMonitorContext(MonitorGetPrimary(), snap)
 }
 
+; [game-pointer] Monitor index of a game that owns the foreground window while the mouse pointer sits on a DIFFERENT monitor, else 0.
+; Games hide the pointer and read raw mouse input, but in borderless / unclipped fullscreen the real pointer keeps drifting onto the
+; neighbouring monitor while the camera turns. That is the game's mouse input, not activity on that monitor, so callers credit the
+; game's monitor instead. A click or scroll is never treated this way (the callers check that first), so clicking still wakes.
+GetGamePointerDriftMon(curX, curY) {
+    ptMon := 0
+    Loop GetDetectedMonitorCount() {
+        try {
+            MonitorGet(A_Index, &mL, &mT, &mR, &mB)
+            if (curX >= mL && curX < mR && curY >= mT && curY < mB) {
+                ptMon := A_Index
+                break
+            }
+        }
+    }
+    if (ptMon = 0) {
+        return 0
+    }
+    for m, info in GetAllMonitorContexts() {
+        if (m != ptMon && info.carried = 0 && (info.ctx = "comp_game" || info.ctx = "normal_game")
+            && IsObject(info.snap) && info.snap.HasProp("isFg") && info.snap.isFg) {
+            return m
+        }
+    }
+    return 0
+}
+
 GetExtraContext(snap := "") {
     priIdx := MonitorGetPrimary()
     Loop GetDetectedMonitorCount() {
@@ -1259,4 +1286,4 @@ IsCompGameOnMonitor(mon) {
         return (info.ctx = "comp_game" && info.carried = 0)
     }
     return false
-}
+}

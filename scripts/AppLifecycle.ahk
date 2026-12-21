@@ -150,7 +150,22 @@ IsStartupRegistryEnabled() {
     return false
 }
 
+; [exit-restore] Puts the cursors and the desktop icons back. Runs FIRST on exit and again at the end: the steps in between
+; (game-mode restore, monitor wake commands, shutdowns) can be slow or get stuck, and the restore used to wait behind all of them.
+RestoreCursorsAndIconsOnExit() {
+    try RestoreSystemCursors()
+    try RestoreDesktopIconsImmediate()
+    try {
+        lv := GetDesktopListViewHwnd()
+        if (lv && AreWindowsDesktopIconsEnabled()) {
+            DllCall("ShowWindowAsync", "Ptr", lv, "Int", 8)    ; SW_SHOWNA, posted: works even while Explorer is busy (the normal path skips a busy list view)
+        }
+    }
+}
+
 CleanupOnExit(exitReason, exitCode) {
+    try StopWakeMouseHook()    ; no wake / hide timers while shutting down
+    RestoreCursorsAndIconsOnExit()
     if (IsSet(IsGameModeActive) && IsGameModeActive && exitReason != "Logoff" && exitReason != "Shutdown") {
         try ExitGameMode(false)
     }
@@ -170,8 +185,7 @@ CleanupOnExit(exitReason, exitCode) {
         (*) => UnregisterSessionLockHook(),
         (*) => UnregisterAllMonitorHotkeys(),
         (*) => SaveOledCareState(),
-        (*) => RestoreDesktopIconsImmediate(),
-        (*) => RestoreSystemCursors(),
+        (*) => RestoreCursorsAndIconsOnExit(),
         (*) => StopSoundPlayback(),
         (*) => GdipStart(true)
     ] {
@@ -268,4 +282,4 @@ OnRunAdminToggle(ctrl, *) {
         AcquireSingleInstanceMutex()
         ; UAC prompt was declined: keep running as before (the setting stays saved for the next start)
     }
-}
+}
