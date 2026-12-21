@@ -20,3 +20,5 @@ Private Key/
 *.tmp
 pics/
 assets/
+
+AutoBuilder.ahk
