@@ -14,8 +14,24 @@
 
 ; Called from OpenSettingsGui AFTER every other tab is built and the "extra room under the tab strip" padding loop has run
 ; (About is the one tab that must not get that padding). The caller still does tabs.UseTab() afterwards.
+; Remembers the "Check at startup" checkbox so Apply / Save & Close can write it (it used to save on click and never marked the window unsaved).
+AutoUpdateChkRef(ctl?) {
+    static ref := ""
+    if IsSet(ctl)
+        ref := ctl
+    return ref
+}
+
+CommitAutoUpdateCheck() {
+    global IniPath
+    ctl := AutoUpdateChkRef()
+    if !IsObject(ctl)
+        return
+    try IniWrite(ctl.Value ? 1 : 0, IniPath, "Updates", "AutoCheck")
+}
+
 BuildAboutTab(g, tabs, lay, aboutTabIdx, tabH) {
-    global UI_Dark_Mode, APP_VERSION, IniPath, RING_LOG_MAX, DONATE_URL, BUGREPORT_URL, FEATUREREQ_URL
+    global UI_Dark_Mode, APP_VERSION, IniPath, RING_LOG_MAX, DONATE_URL, BUGREPORT_URL, FEATUREREQ_URL, aboutLegendIcons
 
     ; GUI -> logic: Help / About tab. Logging.ahk (error log button)
     tabs.UseTab(aboutTabIdx)
@@ -32,8 +48,9 @@ BuildAboutTab(g, tabs, lay, aboutTabIdx, tabH) {
     btnCheckUpd.OnEvent("Click", (*) => CheckForUpdates(false))
     chkAutoUpd := g.AddCheckbox("x" (lay.ix + lay.iw - 160 - 156) " y" (aboutY + 26) " w150 Checked" (IniRead(IniPath, "Updates", "AutoCheck", "0") = "1"), "Check at startup")
     StyleControlTheme(chkAutoUpd, UI_Dark_Mode)
-    RegisterTip(chkAutoUpd, "Quietly checks GitHub for a newer version about 30 seconds after OLED Engine starts, and shows a tray notice if one exists. Saved instantly.")
-    chkAutoUpd.OnEvent("Click", (ctl, *) => IniWrite(ctl.Value ? 1 : 0, IniPath, "Updates", "AutoCheck"))
+    RegisterTip(chkAutoUpd, "Quietly checks GitHub for a newer version about 30 seconds after OLED Engine starts, and shows a tray notice if one exists. Takes effect with Apply.")
+    chkAutoUpd.OnEvent("Click", MarkSettingsDirty)    ; saved with Apply / Save & Close (see CommitAutoUpdateCheck), not instantly
+    AutoUpdateChkRef(chkAutoUpd)
     updX := lay.ix + 292
     updW := Max(80, lay.ix + lay.iw - updX)
     txtUpdStatus := g.AddText("x" updX " y" (aboutY + 54) " w" updW " h20 +Right", "")
@@ -244,32 +261,85 @@ BuildAboutTab(g, tabs, lay, aboutTabIdx, tabH) {
         ["Version", "1.0.0"],
         ["First Release", "Multi-monitor OLED burn-in protection with idle dimming, HDR/SDR switching, pixel refresh tracking, game automation and in-app updates."]
     ]
+    SortChangelogEntries(changelogEntries)    ; [sort-sections] New / Fixes / Performance / Improvements order inside every version
     edtChangelog := AddChangelogRichEdit(g, lay.ix, aboutY + 24, lay.iw, logEditH, changelogEntries, UI_Dark_Mode)
     txtLogTitle.OnEvent("Click", (*) => OpenReleaseNotesWindow(changelogEntries))
     RegisterTip(txtLogTitle, "Click to open the release notes in a large, resizable window.")
     aboutY += 24 + logEditH + 14 + 8
 
-          helpLines := [
-        "• 0 = Disabled: an idle delay (s) or dim level (%) of 0 turns that category off.",
-        "• Monitors 2–5: each display is independent; activity wakes only that display.",
-        "• Hotkeys: none by default. Record one per monitor in the Hotkeys tab.",
-        "• Cursor missing? Press Ctrl+Alt+C to bring it back instantly.",
-        "• Diagnostics: press Ctrl+Alt+H anytime to open the live state and self-test report.",
-        "• Tray icon, top-right dot = dim state (light blue: Gentle, blue: Dimmed, grey: Paused, green: Never dim). Hover it for a live countdown.",
-        "• Tray icon, bottom-right dot = pixel refresh (yellow: due soon, red: overdue)."
-         ]
+    helpLines := [
+        ["0 = Disabled",     "An idle delay (s) or dim level (%) of 0 turns that category off."],
+        ["Monitors 2–5",     "Each display is independent; activity wakes only that display."],
+        ["Hotkeys",          "None by default. Record one per monitor in the Hotkeys tab."],
+        ["Cursor missing?",  "Press Ctrl+Alt+C to bring it back instantly."],
+        ["Diagnostics",      "Press Ctrl+Alt+H anytime to open the live state and self-test report."],
+        ["Tray icon",        "The top-right dot shows the dim state and the bottom-right dot shows pixel refresh. Hover the icon for a live countdown."]
+    ]
+    legendGroups := [
+        ["Dim state",     [["Active", 0, 0], ["Gentle dim", 0, 1], ["Dimmed", 0, 2], ["Paused", 0, 3], ["Never dim", 0, 4]]],
+        ["Pixel refresh", [["Up to date", 0, 0], ["Due soon", 1, 0], ["Overdue", 2, 0]]]
+    ]
 
     aboutLater := []
     boxHelp := AddSectionBox(g, lay.bx, aboutY, lay.bw, 100, "Quick Help && Controls", UI_Dark_Mode)
     aboutLater.Push(boxHelp)
+
+    ; Bold titles in a left column, the description beside them. The same column holds the legend row titles,
+    ; so the bold titles, the descriptions and the legend icons all line up.
+    helpTitleFont := "s9 bold " (UI_Dark_Mode ? "cFFFFFF" : "c000000")
+    helpTitleCtls := []
+    helpTitleW := 0
+    allTitles := []
+    for row in helpLines {
+        allTitles.Push(row[1])
+    }
+    for grp in legendGroups {
+        allTitles.Push(grp[1])
+    }
+    for titleText in allTitles {
+        titleCtl := g.AddText("x" lay.ix " y" (aboutY + 24) " +0x100", titleText)
+        StyleControlTheme(titleCtl, UI_Dark_Mode)
+        titleCtl.SetFont(helpTitleFont, "Segoe UI")
+        helpTitleCtls.Push(titleCtl)
+        helpTitleW := Max(helpTitleW, HelpMeasureTextW(titleCtl, titleText))
+    }
+    helpTitleW += 14
+
     helpY := aboutY + 24
-    for helpLine in helpLines {
-        helpCtl := g.AddText("x" lay.ix " y" helpY " w" lay.iw " +0x100", helpLine)
-        StyleControlTheme(helpCtl, UI_Dark_Mode)
-        helpCtl.GetPos(, , , &helpLineH)
-        aboutLater.Push(helpCtl)
+    for i, row in helpLines {
+        helpBody := g.AddText("x" (lay.ix + helpTitleW) " y" helpY " w" (lay.iw - helpTitleW) " +0x100", row[2])
+        StyleControlTheme(helpBody, UI_Dark_Mode)
+        helpBody.GetPos(, , , &helpLineH)
+        helpTitleCtls[i].Move(lay.ix, helpY, helpTitleW)
+        aboutLater.Push(helpTitleCtls[i])
+        aboutLater.Push(helpBody)
         helpY += helpLineH + 4
     }
+
+    ; Tray icon legend: the real icons (same function the tray uses), one row per group
+    legendIconSize := 22
+    legendRowH := 28
+    legendCellW := (lay.iw - helpTitleW) // 5
+    legendY := helpY + 4
+    for gi, grp in legendGroups {
+        grpTitle := helpTitleCtls[helpLines.Length + gi]
+        grpTitle.Move(lay.ix, legendY + 3, helpTitleW)
+        aboutLater.Push(grpTitle)
+        for idx, item in grp[2] {
+            hIc := GetCachedStateIcon(item[2], item[3])
+            if !hIc {
+                continue
+            }
+            cx := lay.ix + helpTitleW + (idx - 1) * legendCellW
+            legendPic := g.AddPicture("x" cx " y" legendY " w" legendIconSize " h" legendIconSize, "HICON:*" hIc)
+            legendLbl := g.AddText("x" (cx + legendIconSize + 6) " y" (legendY + 3) " w" (legendCellW - legendIconSize - 10) " +0x100", item[1])
+            StyleControlTheme(legendLbl, UI_Dark_Mode)
+            aboutLater.Push(legendPic)
+            aboutLater.Push(legendLbl)
+        }
+        legendY += legendRowH
+    }
+    helpY := legendY
     helpBoxH := helpY - aboutY + 4
     boxHelp.Move(, , , helpBoxH)
     aboutY += helpBoxH + 8
@@ -307,7 +377,7 @@ BuildAboutTab(g, tabs, lay, aboutTabIdx, tabH) {
 
            ; Fit the What's New box to the room the other sections leave: grows when there is space, shrinks when tight.
     aboutOverflow := aboutY - (14 + tabH - 12)
-    newLogH := Max(130, logEditH - aboutOverflow)
+    newLogH := Max(60, logEditH - aboutOverflow)
     aboutShift := newLogH - logEditH
     if (aboutShift != 0) {
         edtChangelog.Move(, , , newLogH)
@@ -319,6 +389,22 @@ BuildAboutTab(g, tabs, lay, aboutTabIdx, tabH) {
     }
 }
 
+
+; Width in pixels of text drawn with the control's current font (used to size the bold title column in Quick Help).
+HelpMeasureTextW(ctl, text) {
+    w := 0
+    try {
+        hdc := DllCall("GetDC", "Ptr", ctl.Hwnd, "Ptr")
+        hf := SendMessage(0x31, 0, 0, ctl.Hwnd)    ; WM_GETFONT
+        old := DllCall("SelectObject", "Ptr", hdc, "Ptr", hf, "Ptr")
+        sz := Buffer(8, 0)
+        DllCall("GetTextExtentPoint32W", "Ptr", hdc, "Str", text, "Int", StrLen(text), "Ptr", sz)
+        w := NumGet(sz, 0, "Int")
+        DllCall("SelectObject", "Ptr", hdc, "Ptr", old)
+        DllCall("ReleaseDC", "Ptr", ctl.Hwnd, "Ptr", hdc)
+    }
+    return (w > 0) ? w : StrLen(text) * 8
+}
 
 ; Read-only rich text box for the changelog: a centered version number, then one heading per section
 ; with its items as bullets underneath. An entry ["Version", "x.y.z"] starts a new version block.
@@ -366,59 +452,54 @@ AddChangelogRichEdit(g, x, y, w, h, entries, dark) {
         }
     }
 
-    ; Rich edit counts a line break as ONE character, so separate lines with `r only
-    text := ""
-    ranges := []
-    for row in rows {
-        ranges.Push([StrLen(text), StrLen(text) + StrLen(row[2]), row[1]])
-        text .= row[2] ((A_Index < rows.Length) ? "`r" : "")
-    }
-    DllCall("SendMessageW", "Ptr", hwnd, "UInt", 0x0C, "Ptr", 0, "Str", text)            ; WM_SETTEXT
-    DllCall("SendMessageW", "Ptr", hwnd, "UInt", 0x443, "Ptr", 0, "Int", RgbToBgr(ThemeSurfaceRgb))  ; EM_SETBKGNDCOLOR
-
-    SetFmt(start, end, effects, rgb, twips := 190) {
-        cf := Buffer(92, 0)
-        NumPut("UInt", 92, cf, 0)
-        NumPut("UInt", 0xE0000001, cf, 4)                  ; CFM_SIZE|CFM_FACE|CFM_COLOR|CFM_BOLD
-        NumPut("UInt", effects, cf, 8)
-        NumPut("Int", twips, cf, 12)                       ; 190 twips = 9.5 pt
-        NumPut("UInt", RgbToBgr(rgb), cf, 20)
-        StrPut("Segoe UI", cf.Ptr + 26, 32, "UTF-16")
-        DllCall("SendMessageW", "Ptr", hwnd, "UInt", 0x0B1, "Ptr", start, "Ptr", end)  ; EM_SETSEL
-        DllCall("SendMessageW", "Ptr", hwnd, "UInt", 0x444, "Ptr", 1, "Ptr", cf.Ptr)   ; EM_SETCHARFORMAT (selection)
-    }
-    ; Paragraph layout of the selected line (align: 1 = left, 3 = center; indents in twips)
-    SetPara(align, indent, hang) {
-        pf := Buffer(188, 0)
-        NumPut("UInt", 188, pf, 0)
-        NumPut("UInt", 0x0D, pf, 4)                        ; PFM_STARTINDENT|PFM_OFFSET|PFM_ALIGNMENT
-        NumPut("Int", indent, pf, 12)
-        NumPut("Int", hang, pf, 20)
-        NumPut("UShort", align, pf, 24)
-        DllCall("SendMessageW", "Ptr", hwnd, "UInt", 0x447, "Ptr", 0, "Ptr", pf.Ptr)   ; EM_SETPARAFORMAT
-    }
-
+    ; [fast-notes] The whole list is built as ONE RTF document and sent in a single EM_SETTEXTEX message. (Formatting line by line with
+    ; EM_SETSEL + charformat + paraformat re-flowed the whole box hundreds of times, which is what made the window take seconds to open.)
     plain := dark ? 0xFFFFFF : 0x000000
     accent := dark ? 0x6EE7B7 : 0x1D4ED8
-    SetFmt(0, -1, 0, plain)
-    for r in ranges {
-        if (r[3] = "ver") {
-            SetFmt(r[1], r[2], 1, plain, 230)              ; bold, larger
-            SetPara(3, 0, 0)
-        } else if (r[3] = "head") {
-            SetFmt(r[1], r[2], 1, accent, 200)
-            SetPara(1, 0, 0)
-               } else if (r[3] = "item") {
-            SetFmt(r[1], r[2], 0, plain)
-            SetPara(1, 160, 150)                           ; wrapped lines line up under the text
-            ; Bold the lead-in label, e.g. "Added toolbar dimming:" (skips the "• " bullet)
-            itemTxt := SubStr(text, r[1] + 1, r[2] - r[1])
-            colonPos := InStr(itemTxt, ":")
-            if (colonPos > 3 && colonPos <= 70) {
-                SetFmt(r[1] + 2, r[1] + colonPos, 1, plain)
+    rtfCol(rgb) => "\red" ((rgb >> 16) & 255) "\green" ((rgb >> 8) & 255) "\blue" (rgb & 255) ";"
+    rtfEsc(t) {
+        o := ""
+        for ch in StrSplit(t) {
+            c := Ord(ch)
+            if (ch = "\" || ch = "{" || ch = "}") {
+                o .= "\" ch
+            } else if (c > 126) {
+                o .= "\u" (c > 32767 ? c - 65536 : c) "?"
+            } else if (c >= 32) {
+                o .= ch
             }
         }
+        return o
     }
+    rtf := "{\rtf1\ansi\deff0{\fonttbl{\f0\fnil Segoe UI;}}{\colortbl;" rtfCol(plain) rtfCol(accent) "}\f0\fs19\cf1 "
+    for row in rows {
+        endPar := (A_Index < rows.Length) ? "\par " : " "
+        kind := row[1]
+        if (kind = "gap") {
+            rtf .= "\pard\ql\fs19" endPar
+        } else if (kind = "ver") {
+            rtf .= "\pard\qc\b\fs23\cf1 " rtfEsc(row[2]) "\b0\fs19" endPar                      ; bold, larger, centred
+        } else if (kind = "head") {
+            rtf .= "\pard\ql\b\fs20\cf2 " rtfEsc(row[2]) "\b0\cf1\fs19" endPar                  ; bold, accent colour
+        } else {
+            itemTxt := row[2]
+            colonPos := InStr(itemTxt, ":")
+            if (colonPos > 3 && colonPos <= 70) {    ; bold lead-in label, e.g. "Added toolbar dimming:" (skips the "• " bullet)
+                body := rtfEsc(SubStr(itemTxt, 1, 2)) "\b " rtfEsc(SubStr(itemTxt, 3, colonPos - 2)) "\b0 " rtfEsc(SubStr(itemTxt, colonPos + 1))
+            } else {
+                body := rtfEsc(itemTxt)
+            }
+            rtf .= "\pard\ql\li310\fi-150\fs19\cf1 " body endPar                               ; wrapped lines line up under the text
+        }
+    }
+    rtf .= "}"
+    rtfBuf := Buffer(StrPut(rtf, "UTF-8"), 0)
+    StrPut(rtf, rtfBuf, "UTF-8")
+    stx := Buffer(8, 0)    ; SETTEXTEX: flags ST_DEFAULT, codepage 0
+    DllCall("SendMessageW", "Ptr", hwnd, "UInt", 0x0CF, "Ptr", 0, "Ptr", 0)                       ; EM_SETREADONLY off while the text goes in
+    DllCall("SendMessageW", "Ptr", hwnd, "UInt", 0x461, "Ptr", stx.Ptr, "Ptr", rtfBuf.Ptr)         ; EM_SETTEXTEX
+    DllCall("SendMessageW", "Ptr", hwnd, "UInt", 0x0CF, "Ptr", 1, "Ptr", 0)                       ; EM_SETREADONLY on
+    DllCall("SendMessageW", "Ptr", hwnd, "UInt", 0x443, "Ptr", 0, "Int", RgbToBgr(ThemeSurfaceRgb))  ; EM_SETBKGNDCOLOR
     DllCall("SendMessageW", "Ptr", hwnd, "UInt", 0x0B1, "Ptr", 0, "Ptr", 0)   ; caret to top
     DllCall("SendMessageW", "Ptr", hwnd, "UInt", 0x0B7, "Ptr", 0, "Ptr", 0)   ; EM_SCROLLCARET
     return re
@@ -427,12 +508,18 @@ AddChangelogRichEdit(g, x, y, w, h, entries, dark) {
 ; Large, resizable release notes window (reuses the same RichEdit builder, so bolding and colors match)
 OpenReleaseNotesWindow(entries) {
     global UI_Dark_Mode, ReleaseNotesGui
-    if IsObject(ReleaseNotesGui) {
-        try {
-            ReleaseNotesGui.Show()
-            return
+    static builtDark := -1
+    if IsObject(ReleaseNotesGui) {    ; [fast-notes] the window is only hidden when closed, so reopening is instant (rebuilt only if the theme changed)
+        if (builtDark = !!UI_Dark_Mode) {
+            try {
+                ReleaseNotesGui.Show()
+                return
+            }
         }
+        try ReleaseNotesGui.Destroy()
+        ReleaseNotesGui := ""
     }
+    builtDark := !!UI_Dark_Mode
     rg := Gui("+Resize +MinSize480x320 +DPIScale", "OLED Engine - Release Notes")
     ApplyGuiTheme(rg, UI_Dark_Mode)
     rg.MarginX := 0
@@ -442,15 +529,14 @@ OpenReleaseNotesWindow(entries) {
     rg.OnEvent("Size", (gObj, minMax, w, h) => (minMax = -1) ? 0 : bigRe.Move(12, 12, w - 24, h - 24))
     CloseReleaseNotes(*) {
         global ReleaseNotesGui
-        try ReleaseNotesGui.Destroy()
-        ReleaseNotesGui := ""
+        try ReleaseNotesGui.Hide()
     }
     rg.OnEvent("Close", CloseReleaseNotes)
     rg.OnEvent("Escape", CloseReleaseNotes)
     ReleaseNotesGui := rg
         ; Hide the selection highlight while the window fades in (Windows selects everything when it gives the box focus)
     DllCall("SendMessageW", "Ptr", bigRe.Hwnd, "UInt", 0x43F, "Ptr", 1, "Ptr", 0)       ; EM_HIDESELECTION: hide
-    ShowWithFade(rg, "w784 h584 Center")
+    rg.Show("w784 h584 Center")    ; [fast-notes] plain show: ShowWithFade repainted the whole RichEdit on every fade step
     ClearNotesSel() {
         try {
             DllCall("SendMessageW", "Ptr", bigRe.Hwnd, "UInt", 0xB1, "Ptr", 0, "Ptr", 0)    ; EM_SETSEL 0,0: nothing selected
@@ -466,4 +552,40 @@ OpenLogsFolder() {
         try DirCreate(logDir)
     }
     RunAsDesktopUser(logDir)
+}
+
+; [sort-sections] Orders the entries of every version block as New, Fixes, Performance, Improvements, Removed, First Release (stable inside a
+; section), so the in-app What's New list always reads in the same order Auto-Builder writes it. Version rows stay where they are.
+SortChangelogEntries(entries) {
+    static rank := Map("New", 1, "Fixes", 2, "Performance", 3, "Improvements", 4, "Removed", 5, "First Release", 6)
+    out := []
+    block := []
+    flush() {
+        loop block.Length {    ; stable insertion sort by section rank
+            i := A_Index
+            while (i > 1 && rank.Get(block[i][1], 9) < rank.Get(block[i - 1][1], 9)) {
+                tmp := block[i]
+                block[i] := block[i - 1]
+                block[i - 1] := tmp
+                i--
+            }
+        }
+        for it in block {    ; own loop variable: a nested function shares the outer variables, and the outer loop still needs its "e"
+            out.Push(it)
+        }
+        block := []
+    }
+    for e in entries {
+        if (e[1] = "Version") {
+            flush()
+            out.Push(e)
+        } else {
+            block.Push(e)
+        }
+    }
+    flush()
+    entries.Length := 0
+    for e in out {
+        entries.Push(e)
+    }
 }

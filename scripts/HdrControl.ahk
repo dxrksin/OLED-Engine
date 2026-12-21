@@ -247,6 +247,9 @@ SyncLiveHdrIndicators(*) {
     if IsWindowDragActive() {    ; [smooth-1]
         return
     }
+    if TabGlideActive() {    ; [glide-smooth] display-driver queries can take 100+ ms: never during a tab glide
+        return
+    }
     global HdrSwitchMap, SettingsGui, Active_HDR_Mode, cachedHdrState, lastHdrCheckTick
     if !IsObject(SettingsGui) || HdrSwitchMap.Count = 0 {
         return

@@ -14,14 +14,15 @@
 
 ; [wheel-wake] Mouse-wheel ticks (the idle timer never saw them). The hotkeys only store a timestamp, and the ~ prefix lets the scroll
 ; through untouched. CheckIdleActivity and FastWakePoll compare lastWheelTick with the last value they saw.
-#HotIf
-~*WheelUp::
-~*WheelDown::
-~*WheelLeft::
-~*WheelRight::
-{
+; [watchdog-fix] Registered with Hotkey() at start-up instead of "WheelUp::" lines. Those are created when the file is LOADED, so the
+; --cursor-watchdog helper process (same script) got the wheel hotkeys and a mouse hook as well. This runs only in the real engine.
+WheelTickHotkey(*) {
     global lastWheelTick
     lastWheelTick := A_TickCount
+}
+#HotIf
+for wheelKey in ["WheelUp", "WheelDown", "WheelLeft", "WheelRight"] {
+    try Hotkey("~*" wheelKey, WheelTickHotkey)
 }
 
 IsAnyDimOrHideActive() {

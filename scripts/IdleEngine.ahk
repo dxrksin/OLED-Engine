@@ -215,10 +215,9 @@ curTimeIdle := A_TimeIdlePhysical
     inputHappened := (!kbQuiet && (curTimeIdle < prevTimeIdle)) || mouseClicked
     prevTimeIdle := curTimeIdle
 
-    if (!inputHappened && IsGamepadDeliberate()) {
+    if (!inputHappened && IsAnyControllerActive()) {
         inputHappened := true
     }
-
     mouseMoved := hasCursorPos && (curX != lastMouseX || curY != lastMouseY)
     onExtraNow := hasCursorPos ? IsPointOnExtraMonitor(curX, curY) : false
     activeExtraMon := hasCursorPos ? GetExtraMonitorAtPoint(curX, curY) : 0
@@ -728,4 +727,4 @@ ToggleAutoDimMaster(*) {
         CloseSettingsGui()
         OpenSettingsGui(savedTab)
     }
-}
+}

@@ -154,7 +154,7 @@ CleanupOnExit(exitReason, exitCode) {
     if (IsSet(IsGameModeActive) && IsGameModeActive && exitReason != "Logoff" && exitReason != "Shutdown") {
         try ExitGameMode(false)
     }
-    global hMinimalMonitorIcon, hActiveTrayIcon, hMenuAlertIcon
+    global hMinimalMonitorIcon, hActiveTrayIcon, hMenuAlertIcon, aboutLegendIcons
     global themeBgBrush, themeSurfaceBrush
     try StopWakeMouseHook()
     try LongIdleWakeAll()
@@ -188,6 +188,9 @@ CleanupOnExit(exitReason, exitCode) {
     }
     if hMinimalMonitorIcon {
         try DllCall("DestroyIcon", "Ptr", hMinimalMonitorIcon)
+    }
+    for hIc in aboutLegendIcons {
+        try DllCall("DestroyIcon", "Ptr", hIc)
     }
     for br in [themeBgBrush, themeSurfaceBrush] {
         if br {
