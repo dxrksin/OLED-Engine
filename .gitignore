@@ -1,10 +1,11 @@
 # Personal settings and build output - never upload these
-OLED Engine.exe
+*.exe
 release/
 config/
 logs/
 backups/
 updates/
+feedback/
 
 # Signing key - never upload
 oled_private.pem
