@@ -1,0 +1,10 @@
+name: Bug report
+description: Something is broken
+body:
+  - type: textarea
+    id: report
+    attributes:
+      label: Report from the app
+      description: In OLED Engine, press "Report a bug", then "Copy + open GitHub", or paste a saved report here.
+    validations:
+      required: true
