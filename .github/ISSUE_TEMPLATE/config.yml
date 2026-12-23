@@ -1,1 +1,5 @@
 blank_issues_enabled: false
+contact_links:
+  - name: Report a Bug (Use OLED Engine)
+    url: https://github.com/dxrksin/OLED-Engine/releases/latest
+    about: Please submit bugs directly from OLED Engine under Help / About so your error, debug, and diagnostic report are attached automatically.
