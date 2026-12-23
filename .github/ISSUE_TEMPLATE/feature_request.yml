@@ -55,7 +55,7 @@ body:
     id: diagnostics
     attributes:
       label: Diagnostic Report
-      description: Filled in by the app.
+      description: Fille      description: "Filled in by the app. If you're opening this on GitHub, press Ctrl+Alt+H in OLED Engine and paste the report here."d in by the app.
       render: text
     validations:
       required: false
