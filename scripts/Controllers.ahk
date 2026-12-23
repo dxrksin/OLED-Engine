@@ -15,7 +15,7 @@
 
 global Controller_Hid_Detect := true
 global ctrlLastHidActiveTick := 0
-global ctrlHidDevices := Map()     ; hDevice -> false (ignored) / true (Valve or generic pad) / Sony product ID (a number, never 0)
+global ctrlHidDevices := Map()     ; hDevice -> false (ignored) / true (generic pad) / -1 (Valve) / Sony product ID
 global ctrlHidState := Map()       ; "hDev|reportId|len" -> {prev, len, chg, born, last}
 global ctrlHidReports := 0
 global ctrlHidActives := 0
@@ -75,9 +75,57 @@ CtrlIsSupportedHid(info) {
         return false
     if (info.vid = 0x054C && CtrlSonyPids().Has(info.pid))
         return info.pid    ; a number: the analysis below looks up the report layout from it
-    isValve := (info.vid = 0x28DE)
-    isGenericPad := (info.page = 0x01 && (info.usage = 0x04 || info.usage = 0x05))
-    return isValve || isGenericPad
+    if (info.vid = 0x28DE)
+        return -1          ; [steam-deadzone] Valve device: its reports are read by layout, see CtrlTritonDeliberate
+    return (info.page = 0x01 && (info.usage = 0x04 || info.usage = 0x05))
+}
+
+; [steam-deadzone] 2026 Steam Controller / puck (report offsets follow SDL's TritonMTU* structs).
+;   byte 0 report id | 1 sequence | 2-5 buttons | 6-9 triggers | 10-17 sticks | 18-29 trackpads | 30+ motion sensors
+; Only deliberate input counts: a button, a trigger pulled, a stick held far out or moved a long way, a swipe on a touched
+; trackpad. Motion sensors, sequence numbers and resting-stick jitter are never looked at.
+; Returns true / false, or -1 for a report it does not know (the caller then uses the general noise filter).
+CtrlTritonDeliberate(hDev, p, len) {
+    static anchors := Map()
+    static TOUCH := 0x33300000                  ; capacitive touch bits (sticks, trackpads, grips): touching alone is not input
+    static STICK_HELD := 12000, STICK_MOVE := 4000, TRIG_HELD := 3000, PAD_MOVE := 1500
+    rid := NumGet(p, 0, "UChar")
+    if (rid = 0x43 || rid = 0x46 || rid = 0x79)    ; battery / wireless status
+        return false
+    if (rid != 0x42 && rid != 0x45 && rid != 0x47)
+        return -1
+    padAt := (rid = 0x47) ? 20 : 18             ; 0x47 has a 2-byte trackpad timestamp in front of the pads
+    if (len < padAt + 12)
+        return false
+    raw := NumGet(p, 2, "UInt")
+    btn := raw & ~TOUCH
+    vals := []
+    for off in [6, 8, 10, 12, 14, 16, padAt, padAt + 2, padAt + 6, padAt + 8]
+        vals.Push(NumGet(p, off, "Short"))
+    key := hDev "|" rid
+    if !anchors.Has(key) {
+        if (anchors.Count >= 32)
+            anchors.Clear()
+        anchors[key] := {v: vals, b: btn}
+        return false
+    }
+    a := anchors[key]
+    active := (btn != a.b) || (btn != 0)
+    a.b := btn
+    if (vals[1] > TRIG_HELD || vals[2] > TRIG_HELD)
+        active := true
+    Loop 4 {                                    ; sticks
+        i := A_Index + 2
+        if (Abs(vals[i]) > STICK_HELD || Abs(vals[i] - a.v[i]) > STICK_MOVE)
+            active := true, a.v[i] := vals[i]
+    }
+    for i, bit in Map(7, 0x02000000, 8, 0x02000000, 9, 0x00200000, 10, 0x00200000) {    ; trackpads, only while touched
+        if !(raw & bit)
+            a.v[i] := vals[i]
+        else if (Abs(vals[i] - a.v[i]) > PAD_MOVE)
+            active := true, a.v[i] := vals[i]
+    }
+    return active
 }
 
 ; [sony-pads] Which bytes of one input report carry buttons / sticks / triggers. Everything else (touchpad fingers, gyro, accelerometer,
@@ -186,7 +234,7 @@ CtrlOnRawInput(wParam, lParam, msg, hwnd) {
 
     hDev := NumGet(buf, 8, "Ptr")
     if !ctrlHidDevices.Has(hDev)
-        ctrlHidDevices[hDev] := CtrlIsSupportedHid(CtrlGetDeviceInfo(hDev))    ; false / true / Sony product ID
+        ctrlHidDevices[hDev] := CtrlIsSupportedHid(CtrlGetDeviceInfo(hDev))    ; false / true / -1 / Sony product ID
     if !ctrlHidDevices[hDev]
         return
 
@@ -197,16 +245,27 @@ CtrlOnRawInput(wParam, lParam, msg, hwnd) {
     count := Min(count, (r - hdr - 8) // sizeHid)
 
     Loop count
-        CtrlAnalyzeHidReport(hDev, buf.Ptr + hdr + 8 + (A_Index - 1) * sizeHid, sizeHid, 0, (ctrlHidDevices[hDev] > 1) ? ctrlHidDevices[hDev] : 0)
+        CtrlAnalyzeHidReport(hDev, buf.Ptr + hdr + 8 + (A_Index - 1) * sizeHid, sizeHid, 0, (ctrlHidDevices[hDev] > 1) ? ctrlHidDevices[hDev] : 0, ctrlHidDevices[hDev] = -1)
 }
 
 ; Per-byte adaptive noise filter:
 ;   - Quiet bytes (buttons, resting sticks) trigger on any change.
 ;   - Always-changing bytes (gyro, timestamps, rolling counters) only trigger on jumps > 24.
 ;   - First 2 seconds after a report stream starts only calibrate noise scores.
-CtrlAnalyzeHidReport(hDev, p, len, nowOverride := 0, sonyPid := 0) {
+CtrlAnalyzeHidReport(hDev, p, len, nowOverride := 0, sonyPid := 0, isValve := false) {
     global ctrlHidState, ctrlLastHidActiveTick, ctrlHidReports, ctrlHidActives
     now := nowOverride ? nowOverride : A_TickCount
+    if isValve {    ; [steam-deadzone]
+        hit := CtrlTritonDeliberate(hDev, p, len)
+        if (hit != -1) {
+            ctrlHidReports += 1
+            if hit {
+                ctrlLastHidActiveTick := now
+                ctrlHidActives += 1
+            }
+            return hit
+        }
+    }
     key := hDev "|" NumGet(p, 0, "UChar") "|" len
     ctrlHidReports += 1
 

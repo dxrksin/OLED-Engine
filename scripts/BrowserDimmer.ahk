@@ -989,16 +989,17 @@ BuildBrowserTab(g, dark, tabIdx := 4, tabs := "") {
     st := Map("prev", (Browser_Dim_Percent < 100) ? Browser_Dim_Percent : 75)
 
     ; ---- Layout: master switch, then four cards top to bottom (When to Dim / Dim Level & Fade / Coverage / Per-Browser), How It Works last ----
-    chkOn := g.AddCheckbox("x" lay.bx " y46 w" (lay.bw - 8) " Checked" Browser_Dim_Enabled, "Dim browser tabs && toolbar when idle")
+    chkOn := g.AddCheckbox("x" lay.bx " y43 h26 w" lay.bw " Checked" Browser_Dim_Enabled, "Dim browser tabs && toolbar when idle")
     StyleControlTheme(chkOn, dark)
     chkOn.SetFont("s9.5 bold " (dark ? "cFFFFFF" : "c000000"), "Segoe UI")
+    MakeMasterSwitch(chkOn, , , lay.bw)
 
     ; card 1: when to dim (delay + video-only on ONE row)
     AddSectionBox(g, lay.bx, 74, lay.bw, 54, "When to Dim", dark)
-    tDelay := g.AddText("x" lay.ix " y101 w100 +0x100", "Dim after (s)")
-    edtDelay := g.AddEdit("x" (lay.ix + 104) " y98 w" lay.edW " Number Limit4")
+    tDelay := g.AddText("x" lay.ix " y97 w100 +0x100", "Dim after (s)")
+    edtDelay := g.AddEdit("x" (lay.ix + 104) " y94 h23 w" lay.edW " Number Limit4")
     udDelay := g.AddUpDown("+0x80 Range0-3600", Browser_Dim_Delay_Sec)
-    chkVid := g.AddCheckbox("x" (lay.ix + 232) " y99 w" (lay.ir - lay.ix - 232) " Checked" Browser_Dim_VideoOnly, "Only while a video is playing on the browser's monitor")
+    chkVid := g.AddCheckbox("x" lay.c2x " y94 h23 w" (lay.ir - lay.c2x) " Checked" Browser_Dim_VideoOnly, "Only while a video is playing on the browser's monitor")
 
     ; card 2: how it looks
     AddSectionBox(g, lay.bx, 134, lay.bw, 154, "Dim Level && Fade  (0% = Disabled)", dark)
@@ -1060,10 +1061,12 @@ BuildBrowserTab(g, dark, tabIdx := 4, tabs := "") {
     RegisterTip(btnTest, "Dims the toolbar of every visible browser window for 3 seconds using the values shown here, even before you click Apply.")
     RegisterTip(btnReset, "Restores the default delay, dim level and fade speed. Click Apply to keep them.")
 
-    autoCtrls := [tDelay, edtDelay, udDelay, chkVid]
+    autoCtrls := [tDelay, edtDelay, udDelay, chkVid, tLvl, sld, txtPct, chkBlk, tFade, sldFade, txtFade, btnTest, btnReset]
+    autoCtrls.Push(helpTxt*)
 
     OnBrToggle(*) {
         SetControlsEnabled(autoCtrls, !!chkOn.Value)
+        ZoneDimming.SetMaster(!!chkOn.Value)
         MarkSettingsDirty()
     }
     ; Redraw without erasing the background (Redraw() erases with the default light brush = the faint box while dragging)
@@ -1130,6 +1133,7 @@ BuildBrowserTab(g, dark, tabIdx := 4, tabs := "") {
     btnTest.OnEvent("Click", OnBrTest)
     btnReset.OnEvent("Click", OnBrReset)
     SetControlsEnabled(autoCtrls, !!Browser_Dim_Enabled)
+    ZoneDimming.SetMaster(!!Browser_Dim_Enabled)
 
     BrowserUi := { chkOn: chkOn, sld: sld, sldFade: sldFade, edtDelay: edtDelay, chkVid: chkVid }
 }

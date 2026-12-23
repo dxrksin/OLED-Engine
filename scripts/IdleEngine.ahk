@@ -240,7 +240,7 @@ if (!inputHappened && IsAnyControllerActive(&lastGamepadPackets)) {
     spuriousMove    := mouseMoved && !inputHappened && displaySettling
     activity        := inputHappened || (mouseMoved && !spuriousMove)
     if activity {
-        DebugLogEvent("RESET primary timer: input=" inputHappened " physIdle=" A_TimeIdlePhysical " (prev=" prevIdleBefore ") click=" mouseClicked " move=" (mouseMoved && !spuriousMove))
+        DebugLogEvent("RESET primary timer: input=" inputHappened " physIdle=" A_TimeIdlePhysical " (prev=" prevIdleBefore ") click=" mouseClicked " move=" (mouseMoved && !spuriousMove), "DEBUG")
     }
 
     ; Cursor-hide timer: only a real mouse move (more than 2 px from where it last counted) or a click keeps the cursor on screen.
@@ -475,7 +475,6 @@ ProcessManualExtraWake(now, hasCursorPos, curX, curY, activeExtraMon, mouseClick
                 NotifyWakeEvent()
                 LogPrimaryWake(realWake ? "keyboard / mouse / controller input" : (mediaWake ? "a video started playing" : "activity on Monitor 1"))
                 SetupTrayMenu()
-                WakeAllMonitorsNow(now)    ; [wake-all]
             }
         } else {
             ; [gentle] heads-up: a few seconds before the full dim the screen drops partway. Any activity resets the idle timer,

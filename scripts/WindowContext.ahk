@@ -459,6 +459,13 @@ GetGamePointerDriftMon(curX, curY) {
     for m, info in GetAllMonitorContexts() {
         if (m != ptMon && info.carried = 0 && (info.ctx = "comp_game" || info.ctx = "normal_game")
             && IsObject(info.snap) && info.snap.HasProp("isFg") && info.snap.isFg) {
+            ; [drift-resizable] a resizable window that fills the screen is a desktop app (custom title bar), not a game: let the mouse wake
+            style := 0
+            if (info.ctx = "normal_game") {
+                try style := WinGetStyle("ahk_id " info.snap.hwnd)
+                if (style & 0x40000)    ; WS_THICKFRAME
+                    continue
+            }
             return m
         }
     }

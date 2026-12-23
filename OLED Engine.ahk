@@ -252,10 +252,10 @@ UI_Dark_Mode                  := true        ; [true / false] true = Dark Mode, 
 Debug_Log_Enabled             := false        ; [true / false] Default OFF; write live state/context/HDR/dim telemetry to log file
 Debug_Log_Path                := ""        ; [File path] Custom log file path (blank = logs\debug.log next to the app)
 Sound_Volume_Step             := 1        ; 0, 1, 2, 3 (4 click positions total)
-UI_Custom_Color               := "0A0A0A"        ; [Blank or RRGGBB hex] Custom background color for the menu / Settings UI (blank = plain Dark or Light mode)
-UI_Accent_Mode                := "windows"        ; ["windows" / "custom"] windows = follow the Windows accent color
+UI_Custom_Color               := "24132B"        ; [Blank or RRGGBB hex] Custom background color for the menu / Settings UI (blank = plain Dark or Light mode)
+UI_Accent_Mode                := "custom"        ; ["windows" / "custom"] windows = follow the Windows accent color
 UI_Backdrop                   := "micaalt"        ; ["none" / "mica" / "micaalt" / "acrylic"] Windows 11 (22H2+) window material for the menu / Settings UI. While it is on, the window background comes from the material and the custom background color is not used.
-UI_Accent_Color               := "30A46C"        ; [RRGGBB hex] used when UI_Accent_Mode is "custom"
+UI_Accent_Color               := "A2C6D9"        ; [RRGGBB hex] used when UI_Accent_Mode is "custom"
 OLED_Refresh_Reminder_Enabled := true        ; [true / false] Optional toggle for manual OSD pixel refresh reminders
 OLED_Refresh_Reminder_Days    := 7        ; [Days] Days part of reminder interval
 OLED_Refresh_Reminder_Hours   := 0        ; [Hours] Hours part of reminder interval
@@ -271,7 +271,7 @@ Wake_Sound_Name               := "Calm Rise"        ; [Sound name, same list as 
 ; --- Monitor 1 SDR / Unified Idle Delays ---
 Primary_SDR_Desktop_Sec       := 25        ; [Seconds] Monitor 1 idle delay on Desktop
 Primary_SDR_Normal_Sec        := 35        ; [Seconds] Monitor 1 idle delay in Standard Games
-Primary_SDR_Comp_Sec          := 90        ; [Seconds] Monitor 1 idle delay in Competitive Games
+Primary_SDR_Comp_Sec          := 45        ; [Seconds] Monitor 1 idle delay in Competitive Games
 Primary_SDR_Paused_Sec        := 10        ; [Seconds] Monitor 1 idle delay when a Video is PAUSED
 
 ; --- Monitor 1 HDR Idle Delays (Used when Separate HDR & SDR Profiles is ON and in HDR) ---
@@ -290,7 +290,7 @@ Extra_Comp_Game_Auto_SDR      := false        ; [true / false] Switch Monitor 2 
 Extra_Dim_Percent             := 65        ; [Percent 0-100] Monitor 2 SDR / Unified dim level (100 = pure #000000 blackout)
 Extra_HDR_Dim_Percent         := 73        ; [Percent 0-100] Monitor 2 HDR dim level (100 = pure #000000 blackout)
 Extra_Fade_Ms                 := 653        ; [Milliseconds] Smooth fade speed for Monitor 2 (0 = instant)
-Extra_SDR_Desktop_Sec         := 25        ; [Seconds] Monitor 2 SDR idle delay on Desktop
+Extra_SDR_Desktop_Sec         := 23        ; [Seconds] Monitor 2 SDR idle delay on Desktop
 Extra_SDR_Normal_Sec          := 15        ; [Seconds] Monitor 2 SDR idle delay in Standard Games
 Extra_SDR_Comp_Sec            := 8        ; [Seconds] Monitor 2 SDR idle delay in Competitive Games
 Extra_SDR_Paused_Sec          := 10        ; [Seconds] Monitor 2 SDR idle delay when a Video is PAUSED
@@ -431,7 +431,7 @@ BrowserUi                     := ""         ; controls of the Browser tab while 
 ; ==============================================================================
 ; [7] RECOGNIZED VIDEO PLAYERS & BROWSERS (editable on the General tab; blank = built-in list)
 ; ==============================================================================
-Media_Players_List            := "mpc-hc64.exe, mpc-hc.exe, mpc-be64.exe, mpc-be.exe, stremio.exe, vlc.exe, mpv.exe, potplayermini64.exe, potplayermini.exe, kodi.exe, plex.exe, plexhtpc.exe, ApplicationFrameHost.exe"        ; [Comma-separated .exe names] Video players (blank = built-in list below)
+Media_Players_List            := "ApplicationFrameHost.exe, kodi.exe, mpc-be.exe, mpc-be64.exe, mpc-hc.exe, mpc-hc64.exe, mpv.exe, plex.exe, plexhtpc.exe, potplayermini.exe, potplayermini64.exe, stremio.exe, vlc.exe"        ; [Comma-separated .exe names] Video players (blank = built-in list below)
 Browsers_List                 := "chrome.exe, msedge.exe, firefox.exe, brave.exe, opera.exe, vivaldi.exe, browser.exe, chromium.exe, waterfox.exe, librewolf.exe, zen.exe, arc.exe, thorium.exe, floorp.exe, palemoon.exe, seamonkey.exe, whale.exe, duckduckgo.exe, maxthon.exe, qqbrowser.exe, ucbrowser.exe, 360chrome.exe"        ; [Comma-separated .exe names] Browsers (blank = built-in list below)
 
 Media_Player_Processes := [
@@ -459,7 +459,7 @@ Default_Browser_Processes      := Browser_Processes.Clone()
 ; ==============================================================================
 ; 1. CONSTANTS & DERIVED RUNTIME VALUES
 ; ==============================================================================
-APP_VERSION           := "2.4.2"
+APP_VERSION           := "2.5.0"
 BUILD_ID              := "fixes-3"   ; dev build name, keep in step with the newest @CHANGELOG entry
 MAX_MONITORS          := 8
 ExtraDynamicMonCfg    := Map()
@@ -779,7 +779,7 @@ OnMessage(0x0202, OnLeftButtonUp)
 OnMessage(0x0215, OnTrayCaptureLost)     ; WM_CAPTURECHANGED
 OnMessage(0x0115, OnSettingsVScroll)     ; WM_VSCROLL
 OnMessage(0x020A, OnSettingsWheel)       ; WM_MOUSEWHEEL
-OnMessage(0x002B, OnTabDrawItem)        ; WM_DRAWITEM (rounded pill tabs)
+OnMessage(0x002B, TabBufferDrawItem)        ; WM_DRAWITEM (rounded pill tabs)
 OnMessage(0x001A, OnSettingChangeMsg)   ; [hide-fix-5] WM_SETTINGCHANGE (SPI_SETCURSORS from other programs)
 OnMessage(0x031A, OnSettingChangeMsg)   ; [hide-fix-5] WM_THEMECHANGED
 StartDesktopIconWinEventHook()          ; [hide-fix-5] re-hide desktop icons the moment Explorer shows them
@@ -858,6 +858,7 @@ SetTimer(CheckStartupOledRefreshReminder, -800)
 ;   CliIpc.ahk                  - Command-line control: OLED_Engine.exe --blackout / --preset / --status ... talks to the running copy (WM_COPYDATA)
 ; ------------------------------------------------------------------------------
 #Include %A_ScriptDir%\scripts\Logging.ahk
+#Include %A_ScriptDir%\scripts\LogViewer.ahk
 #Include %A_ScriptDir%\scripts\AppLifecycle.ahk
 #Include %A_ScriptDir%\scripts\SettingsStore.ahk
 #Include %A_ScriptDir%\scripts\Monitors.ahk
@@ -878,8 +879,11 @@ SetTimer(CheckStartupOledRefreshReminder, -800)
 #Include %A_ScriptDir%\scripts\BrowserDimmer.ahk
 #Include %A_ScriptDir%\scripts\Hotkeys.ahk
 #Include %A_ScriptDir%\scripts\MonitorTabs.ahk
+#Include %A_ScriptDir%\scripts\MonitorSwitcher.ahk
 #Include %A_ScriptDir%\scripts\AboutTab.ahk
 #Include %A_ScriptDir%\scripts\GeneralTab.ahk
+#Include %A_ScriptDir%\scripts\TabBuffer.ahk
+#Include %A_ScriptDir%\scripts\Apps.ahk
 #Include %A_ScriptDir%\scripts\Theme.ahk
 #Include %A_ScriptDir%\scripts\FloatTip.ahk
 #Include %A_ScriptDir%\scripts\WindowChrome.ahk
@@ -1091,10 +1095,9 @@ TabAnimHideStats() {
 ; ---- Tab hover animation -----------------------------------------------------------------------------------------
 ; The tab under the mouse grows by a couple of pixels and tints toward the accent, then eases back when the mouse leaves.
 ; One 10 ms timer that only exists while a tab is hovered or still easing back; it stops itself afterwards.
-; [tab-smooth] Progress now follows real elapsed time (in ~120 ms, out ~180 ms) instead of a fixed step per tick, so a late
-; tick no longer makes it slow down or jump, and each repaint is synced to the screen refresh.
+; [tab-smooth] Progress follows real elapsed time (in ~110 ms, out ~160 ms), so a late frame does not slow it down.
 TabHoverState() {
-    static st := {prog: Map(), timerOn: false, last: 0}
+    static st := {prog: Map(), timerOn: false, last: 0, hot: 0}
     return st
 }
 
@@ -1107,9 +1110,48 @@ StartTabHoverAnim() {
     }
 }
 
+; [tab-focus-fix] TCS_FOCUSNEVER alone does not stop the dotted square: the strip can still get focus another way, and pressing
+; Alt or a navigation key turns focus cues back on. This sets "hide focus" on the strip and keeps it from being cleared.
+TabHideFocusCue(hTab) {
+    static hooked := false
+    if !hooked {
+        hooked := true
+        OnMessage(0x0128, OnTabUpdateUiState)    ; WM_UPDATEUISTATE
+    }
+    SendMessage(0x0128, 0x00010001, 0, hTab)    ; UIS_SET | UISF_HIDEFOCUS
+}
+
+OnTabUpdateUiState(wParam, lParam, msg, hwnd) {
+    global SettingsTabsCtrl
+    try {
+        if (IsObject(SettingsTabsCtrl) && hwnd = SettingsTabsCtrl.Hwnd && (wParam & 0xFFFF) != 1) {
+            return 0    ; swallow UIS_CLEAR / UIS_INITIALIZE for the tab strip only
+        }
+    }
+}
+
+; [hover-smooth] While a tab is fading, frames run back to back, one per screen refresh. A SetTimer alone ticks only about
+; every 16 ms and drifted against the refresh, which showed up as stutter. The timer now just watches for a change.
 TabHoverTick() {
+    loop {
+        t0 := TabAnimNowMs()
+        if !TabHoverFrame() {
+            return
+        }
+        if (TabAnimNowMs() - t0 < 4) {    ; DwmFlush did not wait: do not spin
+            Sleep(4)
+        }
+        Sleep(-1)    ; handle waiting mouse / window messages
+    }
+}
+
+; One frame. Returns true while a tab is still fading.
+TabHoverFrame() {
     global SettingsGui, SettingsTabsCtrl
     st := TabHoverState()
+    if !st.timerOn {
+        return false
+    }
     hover := 0
     tabHwnd := 0
     try {
@@ -1130,6 +1172,12 @@ TabHoverTick() {
     if (hover && !st.prog.Has(hover)) {
         st.prog[hover] := 0
     }
+    jumped := 0
+    if (hover && hover != st.hot && st.prog[hover] < 0.65) {
+        st.prog[hover] := 0.65    ; [hover-pop] most of the highlight shows on the very first frame
+        jumped := hover
+    }
+    st.hot := hover
     now := TabAnimNowMs()
     dt := st.last ? (now - st.last) : 10
     st.last := now
@@ -1138,20 +1186,18 @@ TabHoverTick() {
     } else if (dt > 40) {
         dt := 40
     }
-    stepIn := dt / 120
-    stepOut := dt / 180
+    kIn := 1 - Exp(-dt / 28)     ; [hover-smooth] ease-out: most of the change happens at once, then it settles
+    kOut := 1 - Exp(-dt / 40)
     done := []
     moved := false
     pillGliding := TabPillState().anim    ; [tab-spring] the pill frame already repaints the whole strip every refresh: no second repaint / vsync from here
     for idx, cur in st.prog {
         target := (idx = hover) ? 1 : 0
-        nxt := cur
-        if (cur < target) {
-            nxt := Min(1, cur + stepIn)
-        } else if (cur > target) {
-            nxt := Max(0, cur - stepOut)
+        nxt := cur + (target - cur) * (target ? kIn : kOut)
+        if (Abs(target - nxt) < 0.02) {
+            nxt := target
         }
-        if (nxt != cur) {
+        if (nxt != cur || idx = jumped) {
             st.prog[idx] := nxt
             moved := true
             if (tabHwnd && !pillGliding) {
@@ -1159,7 +1205,6 @@ TabHoverTick() {
                 if DllCall("SendMessage", "Ptr", tabHwnd, "UInt", 0x130A, "Ptr", idx - 1, "Ptr", rc.Ptr, "Int") {
                     NumPut("Int", NumGet(rc, 0, "Int") - 2, "Int", NumGet(rc, 4, "Int") - 2, "Int", NumGet(rc, 8, "Int") + 2, "Int", NumGet(rc, 12, "Int") + 2, rc)
                     DllCall("InvalidateRect", "Ptr", tabHwnd, "Ptr", rc.Ptr, "Int", 0)
-                    DllCall("UpdateWindow", "Ptr", tabHwnd)
                 }
             }
         }
@@ -1172,6 +1217,7 @@ TabHoverTick() {
     }
     TabAnimBoostSet("hover", moved)
     if (moved && !pillGliding) {
+        DllCall("UpdateWindow", "Ptr", tabHwnd)    ; one paint for all changed tabs
         TabAnimVsync()
     }
     if (!hover && st.prog.Count = 0) {
@@ -1180,6 +1226,7 @@ TabHoverTick() {
         st.last := 0
         TabAnimBoostSet("hover", false)
     }
+    return moved && !pillGliding
 }
 
 ; ---- Sliding tab pill ---------------------------------------------------------------------------------------------
@@ -1210,7 +1257,8 @@ TabGlideActive() {
 ; right here, first, and the glide clock restarts afterwards, so the glide itself always runs its full length without a stall.
 TabPillPageShown() {
     global SettingsGui
-    try DllCall("RedrawWindow", "Ptr", SettingsGui.Hwnd, "Ptr", 0, "Ptr", 0, "UInt", 0x0180)    ; RDW_UPDATENOW | RDW_ALLCHILDREN (paints what is already invalid, invalidates nothing new)
+    if !TabCurtainState().visible    ; [tab-one-paint] behind the curtain the single late repaint does this
+        try DllCall("RedrawWindow", "Ptr", SettingsGui.Hwnd, "Ptr", 0, "Ptr", 0, "UInt", 0x0180)    ; RDW_UPDATENOW | RDW_ALLCHILDREN (paints what is already invalid, invalidates nothing new)
     st := TabPillState()
     if st.anim {
         st.t0 := TabAnimNowMs()
@@ -1361,9 +1409,16 @@ TabPageScreenRect(&x, &y, &w, &h, toBottom := false) {
 TabCurtainShow() {
     global SettingsGui, UI_Tab_Curtain
     st := TabCurtainState()
-    if (!UI_Tab_Curtain || !IsObject(SettingsGui) || st.visible) {
-        DebugLogEvent("tab-curtain: skipped (off, no window, or already up)", "DEBUG")
+    if (!UI_Tab_Curtain || !IsObject(SettingsGui)) {
+        DebugLogEvent("tab-curtain: skipped (off or no window)", "DEBUG")
         return false
+    }
+    if st.visible {                          ; [fast-click-fix] a quick second click: keep the same curtain
+        st.gen += 1                          ; stops the previous switch from dropping it early
+        st.t0 := A_TickCount
+        SetTimer(TabCurtainRelease, -500)    ; restart the safety release
+        DebugLogEvent("tab-curtain: already up, kept for the next page", "DEBUG")
+        return true
     }
     t0 := A_TickCount
     st.t0 := t0
@@ -1413,9 +1468,13 @@ TabCurtainShow() {
             DllCall("DeleteObject", "Ptr", st.bmp)
         }
         st.bmp := hBmp
+        WinSetTransparent(0, st.gui.Hwnd)    ; [curtain-black] stay invisible until the picture is painted
+        try DllCall("dwmapi\DwmSetWindowAttribute", "Ptr", st.gui.Hwnd, "UInt", 3, "Int*", 1, "UInt", 4)    ; no show / hide animation
         st.gui.Show("NA x" x " y" y " w" w " h" h)
         DllCall("RedrawWindow", "Ptr", st.gui.Hwnd, "Ptr", 0, "Ptr", 0, "UInt", 0x0185)    ; paint it now, before the real window starts changing
         DllCall("dwmapi\DwmFlush")    ; wait until Windows has actually put it on screen
+        WinSetTransparent(255, st.gui.Hwnd)    ; [curtain-black] painted: now make it visible
+        DllCall("dwmapi\DwmFlush")
         st.visible := true
         SetTimer(TabCurtainRelease, -500)    ; last-resort release
         DebugLogEvent("tab-curtain: UP at " x "," y " size " w "x" h " in " (A_TickCount - t0) " ms", "DEBUG")
@@ -1501,14 +1560,11 @@ TabCurtainRelease() {
 ; [tab-curtain] The scroll-bar repaint (about 40 ms after a switch) redraws every control of the new page. It used to run after the
 ; curtain was gone and could show as a tiny flicker, so the curtain now stays up until it has finished.
 TabPageLateRepaint() {
-    st := TabCurtainState()
-    st.gen += 1
-    SetTimer(TabPageLateRepaintRun.Bind(st.gen), -40)
+    SetTimer(TabPageLateRepaintRun, -1)    ; [tab-one-paint] same timer every time, so quick clicks do not stack repaints
 }
 
-TabPageLateRepaintRun(gen) {
+TabPageLateRepaintRun() {
     global SettingsGui, LiveStatusRefs
-    st := TabCurtainState()
     if IsObject(SettingsGui) {
         ; [scrollbar-fix] scroll bars of the new page's edits / lists are drawn with the frame repaint. Only the PAGE area is repainted:
         ; the buttons below (Apply, Save & Close, Cancel, Reset This Tab) are not part of the switch and used to blink with it.
@@ -1524,7 +1580,7 @@ TabPageLateRepaintRun(gen) {
                 NumPut("Int", px - NumGet(org, 0, "Int") + pw, rcp, 8)
                 NumPut("Int", py - NumGet(org, 4, "Int") + ph, rcp, 12)
             }
-            DllCall("RedrawWindow", "Ptr", hG, "Ptr", rcp ? rcp.Ptr : 0, "Ptr", 0, "UInt", 0x0581)
+            DllCall("RedrawWindow", "Ptr", hG, "Ptr", rcp ? rcp.Ptr : 0, "Ptr", 0, "UInt", TabCurtainState().visible ? 0x0585 : 0x0581)    ; erase only out of sight
         }
     }
     ; [live-bar] The countdown bar is drawn straight into its control (not in WM_PAINT), so the repaint above blanks it and it only came
@@ -1535,8 +1591,11 @@ TabPageLateRepaintRun(gen) {
         }
         LiveBarTick()
     }
-    if (gen = st.gen) {
-        TabCurtainRelease()
+    TabCurtainRelease()
+    pill := TabPillState()
+    if pill.anim {    ; [tab-one-paint] restart the glide clock after the paint
+        pill.t0 := TabAnimNowMs()
+        pill.last := 0
     }
 }
 
@@ -1586,15 +1645,11 @@ TabPageFreeze(on) {
         return
     }
     if !frozen {
-        if !TabCurtainState().visible {
-            return
-        }
-        ; curtain only (no lock was taken): still repaint the page area below, out of sight
-    } else {
-        frozen := false
-        SetTimer(TabPageFreezeSafety, 0)
-        DllCall("user32\LockWindowUpdate", "Ptr", 0)    ; paint again
+        return    ; [tab-one-paint] curtain up (or nothing held): TabPageLateRepaintRun paints the page once
     }
+    frozen := false
+    SetTimer(TabPageFreezeSafety, 0)
+    DllCall("user32\LockWindowUpdate", "Ptr", 0)    ; paint again
     ; page area = from the bottom of the tab strip to the top of the status line; the strip itself is repainted without an erase
     rc := Buffer(16, 0)
     DllCall("GetClientRect", "Ptr", h, "Ptr", rc)
@@ -1649,11 +1704,11 @@ TabPillFrame(vsync) {
     st.last := now
     if (dt < 0) {
         dt := 0
-    } else if (dt > 33) {
-        dt := 33
+    } else if (dt > 16) {
+        dt := 16
     }
     dt /= 1000
-    omega := 26.0
+    omega := 24.0
     ex := Exp(-omega * dt)
     keys := Map()
     for k, v in st.wcur {
@@ -2271,7 +2326,7 @@ OpenSettingsGui(initialTab := 0) {
                     TabPillSettle()
                     SetStatusBannerText(GetDefaultBannerForTab(initialTab), true)
                 }
-                SettingsGui.Show()
+                ShowPainted(SettingsGui)    ; [white-flash]
                 RefreshPushButtonsSoon(SettingsGui)    ; [button-dark-fix] reopened from the tray: repaint the buttons so they never show the plain Windows look
                 SyncLiveHdrIndicators()
                 StartLiveStatusTimer()
@@ -2303,7 +2358,7 @@ OpenSettingsGui(initialTab := 0) {
             }
         }
 
-        tabH := 680
+        tabH := 710
 
        g := Gui("+DPIScale -MaximizeBox" ((UI_Smooth_Paint && !ThemeBackdropActive) ? " +E0x02000000" : ""), "OLED Engine")
         ApplyGuiTheme(g, UI_Dark_Mode)
@@ -2312,7 +2367,7 @@ OpenSettingsGui(initialTab := 0) {
         g.MarginY := 14
 
         priInfo := GetMonitorHoverInfo(priIdx)
-        tabNames := ["Monitor " MonitorGetPrimary()]
+        tabNames := ["Monitors"]
         SettingsTabTipMap := Map()
         SettingsTabDefaultBanner := Map()
         SettingsTabTipMap[1] := priInfo
@@ -2323,17 +2378,21 @@ OpenSettingsGui(initialTab := 0) {
         for mIdx in extraIndices {
             mInfo := GetMonitorHoverInfo(mIdx)
             extraInfos.Push(mInfo)
-            tabNames.Push("Monitor " mIdx)
-            tIdx := tabNames.Length
+            tIdx := "m" mIdx    ; all monitors share tab 1; this key only feeds the Stats row tips
             extraTabMap[mIdx] := tIdx
             SettingsTabTipMap[tIdx] := mInfo
-            SettingsTabDefaultBanner[tIdx] := mInfo
         }
         extraSummary := (extraInfos.Length > 0) ? JoinArray(extraInfos, "  |  ") : ""
 
-        iconsTabIdx := tabNames.Length + 1
-        tabNames.Push("General")
-        SettingsTabDefaultBanner[iconsTabIdx] := ""
+        careTabIdx := tabNames.Length + 1
+        CareTabIdx := careTabIdx
+        refreshStInit := GetOledRefreshStatus()
+        tabNames.Push((refreshStInit.state >= 1) ? "! OLED Care" : "OLED Care")
+        SettingsTabDefaultBanner[careTabIdx] := ""
+
+        zonesTabIdx := tabNames.Length + 1
+        tabNames.Push("Zones")
+        SettingsTabDefaultBanner[zonesTabIdx] := ""
 
         presetsTabIdx := tabNames.Length + 1
         tabNames.Push("Presets")
@@ -2343,23 +2402,21 @@ OpenSettingsGui(initialTab := 0) {
         tabNames.Push("Automation")
         SettingsTabDefaultBanner[autoTabIdx] := ""
 
-        hotkeysTabIdx := tabNames.Length + 1
-        tabNames.Push("Hotkeys")
-        SettingsTabDefaultBanner[hotkeysTabIdx] := ""
+        appsTabIdx := tabNames.Length + 1
+        tabNames.Push("Apps")
+        SettingsTabDefaultBanner[appsTabIdx] := ""
 
         browserTabIdx := tabNames.Length + 1
         tabNames.Push("Browser")
         SettingsTabDefaultBanner[browserTabIdx] := ""
 
-        zonesTabIdx := tabNames.Length + 1
-        tabNames.Push("Zones")
-        SettingsTabDefaultBanner[zonesTabIdx] := ""
+        hotkeysTabIdx := tabNames.Length + 1
+        tabNames.Push("Hotkeys")
+        SettingsTabDefaultBanner[hotkeysTabIdx] := ""
 
-        careTabIdx := tabNames.Length + 1
-        CareTabIdx := careTabIdx
-        refreshStInit := GetOledRefreshStatus()
-        tabNames.Push((refreshStInit.state >= 1) ? "! OLED Care" : "OLED Care")
-        SettingsTabDefaultBanner[careTabIdx] := ""
+        iconsTabIdx := tabNames.Length + 1
+        tabNames.Push("General")
+        SettingsTabDefaultBanner[iconsTabIdx] := ""
 
         statsTabIdx := tabNames.Length + 1
         tabNames.Push("Stats")
@@ -2369,11 +2426,16 @@ OpenSettingsGui(initialTab := 0) {
         tabNames.Push("Help / About")
         SettingsTabDefaultBanner[aboutTabIdx] := ""
 
-        tabs := g.AddTab3("x16 y14 w660 h" tabH " -Wrap +0x2000 +0x8000" (UI_Flat_Tabs ? " +0x100" : ""), tabNames)
-        tabItemW := Max(72, Min(110, Floor(652 / tabNames.Length)))
+        tabs := g.AddTab3("x16 y14 w900 h" tabH " -Wrap +0x2000 +0x8000" (UI_Flat_Tabs ? " +0x100" : ""), tabNames)
+        ; a slightly wider window for the extra tab, never wider than the screen at any display scaling
+        MonitorGetWorkArea(, &waL, , &waR)
+        tabRoom := Min(800, Floor((waR - waL) * 96 / A_ScreenDPI) - 48)
+        tabItemW := Max(60, Min(110, Floor(tabRoom / tabNames.Length)))
         SendMessage(0x1329, 0, Round(tabItemW * A_ScreenDPI / 96) | (Round(28 * A_ScreenDPI / 96) << 16), tabs)   ; TCM_SETITEMSIZE (pixels, so scale by DPI)
         StyleControlTheme(tabs, UI_Dark_Mode)
         SettingsTabsCtrl := tabs
+        TabHideFocusCue(tabs.Hwnd)    ; [tab-focus-fix]
+        TabBufferStart(tabs)          ; [tab-buffer] no half-drawn tab strip
         ; [tab-focus-fix] +0x8000 (TCS_FOCUSNEVER) above: clicking a tab never gives the strip keyboard focus, so no dotted square appears
         ; around the tab (it showed up when the same tab was clicked repeatedly). This also hides focus cues window-wide:
         DllCall("SendMessage", "Ptr", g.Hwnd, "UInt", 0x0127, "Ptr", 0x10001, "Ptr", 0)    ; WM_CHANGEUISTATE: UIS_SET + UISF_HIDEFOCUS
@@ -2409,14 +2471,14 @@ OpenSettingsGui(initialTab := 0) {
         ; TAB 1: MONITOR 1   (layout: BuildPrimaryMonitorTab in Monitors.ahk; the controls it returns are unpacked below)
         ; --------------------------------------------------------------------------
         ; GUI -> logic: Monitor 1 tab (layout: BuildPrimaryMonitorTab in Monitors.ahk). Behaviour is in IdleEngine.ahk, DimLevels.ahk, MonitorOverlays.ahk, HdrControl.ahk, Wake.ahk (see GUI -> SCRIPT MAP)
+        MonSwReset(g)
         priCtl := BuildPrimaryMonitorTab(g, tabs, lay, priIdx, priHdrInfo, liveHdr)
+        MonSwCapture(g, priIdx)
         DebugLogEvent("Settings tab built: Monitor 1 (+" SettingsBuildMs() " ms)", "DEBUG")
         chkPriAuto := priCtl.chkPriAuto
         ddlPriWake := priCtl.ddlPriWake
-        chkPriWakeAll := priCtl.chkPriWakeAll
         chkPriGentle := priCtl.chkPriGentle
         chkHdrSdr := priCtl.chkHdrSdr
-        chkCompSdr := priCtl.chkCompSdr
         sldPriDark := priCtl.sldPriDark
         sldPriHdrDark := priCtl.sldPriHdrDark
         sldPriFade := priCtl.sldPriFade
@@ -2434,51 +2496,58 @@ OpenSettingsGui(initialTab := 0) {
         ; --------------------------------------------------------------------------
         extraMonTabCtrls := Map()
         for mIdx in extraIndices {
-            extraMonTabCtrls[mIdx] := BuildExtraMonitorTab(g, tabs, extraTabMap[mIdx], mIdx, UI_Dark_Mode)
+            extraMonTabCtrls[mIdx] := BuildExtraMonitorTab(g, tabs, 1, mIdx, UI_Dark_Mode)
+            MonSwCapture(g, mIdx)
             DebugLogEvent("Settings tab built: Extra monitor (+" SettingsBuildMs() " ms)", "DEBUG")
         }
 
         ; --------------------------------------------------------------------------
         ; TAB: OLED CARE   (layout: BuildOledCareTab in OledCare.ahk; the controls it returns are unpacked below)
         ; --------------------------------------------------------------------------
+
         careCtl := BuildOledCareTab(g, tabs, lay, careTabIdx, priIdx)
         DebugLogEvent("Settings tab built: OLED Care (+" SettingsBuildMs() " ms)", "DEBUG")
         chkCareTbar := careCtl.chkCareTbar
         chkCursorHide := careCtl.chkCursorHide
         chkDeskHide := careCtl.chkDeskHide
-        chkDimSound := careCtl.chkDimSound
         chkRefreshRem := careCtl.chkRefreshRem
-        chkWakeSound := careCtl.chkWakeSound
         ddlAlertStyle := careCtl.ddlAlertStyle
-        ddlDimSound := careCtl.ddlDimSound
         ddlPopupMon := careCtl.ddlPopupMon
         ddlPopupSound := careCtl.ddlPopupSound
-        ddlWakeSound := careCtl.ddlWakeSound
         edtDeskIdle := careCtl.edtDeskIdle
         edtRefreshDays := careCtl.edtRefreshDays
         edtRefreshHours := careCtl.edtRefreshHours
         edtRefreshMins := careCtl.edtRefreshMins
         sldIconFade := careCtl.sldIconFade
-        sldSoundVol := careCtl.sldSoundVol
         syncDeskHideState := careCtl.syncDeskHideState
         syncRefreshRemState := careCtl.syncRefreshRemState
-        txtSoundVol := careCtl.txtSoundVol
 
         ; --------------------------------------------------------------------------
         ; TAB: GENERAL / ICONS, MENU & GAMES   (layout: BuildGeneralTab in GeneralTab.ahk; the controls it returns are unpacked below)
         ; --------------------------------------------------------------------------
         ; GUI -> logic: General tab (layout: BuildGeneralTab in GeneralTab.ahk). AppLifecycle.ahk (start with Windows); lists: SettingsStore.ahk + WindowContext.ahk
         generalCtl := BuildGeneralTab(g, tabs, lay, iconsTabIdx)
+        appsCtl := BuildAppsTab(g, tabs, lay, appsTabIdx)
         DebugLogEvent("Settings tab built: General (+" SettingsBuildMs() " ms)", "DEBUG")
+        chkDimSound := generalCtl.chkDimSound
+        chkWakeSound := generalCtl.chkWakeSound
+        ddlDimSound := generalCtl.ddlDimSound
+        ddlWakeSound := generalCtl.ddlWakeSound
+        sldSoundVol := generalCtl.sldSoundVol
+        txtSoundVol := generalCtl.txtSoundVol
         chkDarkMode := generalCtl.chkDarkMode
         chkHideTray := generalCtl.chkHideTray
-        chkShareNever := generalCtl.chkShareNever
+        chkShareNever := appsCtl.chkShareNever
         chkStartMin := generalCtl.chkStartMin
         chkStartWin := generalCtl.chkStartWin
-        edtBrowsers := generalCtl.edtBrowsers
-        edtCompGames := generalCtl.edtCompGames
-        edtExcludedProcs := generalCtl.edtExcludedProcs
-        edtMediaPlayers := generalCtl.edtMediaPlayers
+        chkCompSdr := appsCtl.compSdr[priIdx]
+        for mIdx, mc in extraMonTabCtrls {
+            mc.chkCompSdr := appsCtl.compSdr[mIdx]    ; Auto-SDR switches live on the Apps tab
+        }
+        edtBrowsers := appsCtl.edtBrowsers
+        edtCompGames := appsCtl.edtCompGames
+        edtExcludedProcs := appsCtl.edtExcludedProcs
+        edtMediaPlayers := appsCtl.edtMediaPlayers
 
         ; --------------------------------------------------------------------------
         ; TAB: STATS   (layout: BuildStatsTab in OledCare.ahk; the controls it returns are unpacked below)
@@ -2498,6 +2567,13 @@ OpenSettingsGui(initialTab := 0) {
         ; --------------------------------------------------------------------------
         ; TAB: HELP / ABOUT
         ; --------------------------------------------------------------------------
+        monPageCtls := Map()
+        for monIdxKey, monList in MonSw().pages {
+            for monCtl in monList
+                monPageCtls[monCtl.Hwnd] := true
+        }
+        MonSwBuildHeader(g, tabs, lay, UI_Dark_Mode)
+
         ; Give every tab except Help / About a little more room under the tab strip.
         for padCtl in g {
             if (padCtl.Hwnd = tabs.Hwnd) {
@@ -2505,7 +2581,7 @@ OpenSettingsGui(initialTab := 0) {
             }
             try {
                 padCtl.GetPos(, &padY)
-                padCtl.Move(, padY + 10)
+                padCtl.Move(, padY + (monPageCtls.Has(padCtl.Hwnd) ? 44 : 10))    ; monitor pages sit below the switcher
             }
         }
 
@@ -2514,6 +2590,9 @@ OpenSettingsGui(initialTab := 0) {
         DebugLogEvent("Settings tab built: About (+" SettingsBuildMs() " ms)", "DEBUG")
 
         tabs.UseTab()
+        lastSel := MonSw().sel
+        MonSw().sel := 0
+        MonSwShow(lastSel ? lastSel : priIdx)    ; reopen on the last selected monitor
 
         startTab := (initialTab >= 1 && initialTab <= tabNames.Length) ? initialTab : 1
         tabs.Value := startTab
@@ -2537,6 +2616,7 @@ OpenSettingsGui(initialTab := 0) {
             FloatTipHide(),    ; [tab-tip] the monitor info bubble (same text as the status line) is not wanted mid-switch
             TabPillPageShown(),    ; [page-first] paint the new page first so RedrawWindow does not erase the bar
             LiveStatusApplyNow(),    ; [live-instant] now fill the Live Status line and paint the bar on top
+            StatsTabLiveTick(),    ; [stats-instant] current numbers as soon as the Stats tab shows
             TabPageLateRepaint()    ; [scrollbar-fix] + [tab-curtain] the curtain is removed after this last repaint
         ))
 
@@ -2563,20 +2643,24 @@ OpenSettingsGui(initialTab := 0) {
         resetStore := TabResetStore()
         resetStore.Clear()
         genUi := {hideTray: chkHideTray, startWin: chkStartWin, startMin: chkStartMin, share: chkShareNever, comp: edtCompGames
-            , excluded: edtExcludedProcs, players: edtMediaPlayers, browsers: edtBrowsers}
+            , excluded: edtExcludedProcs, players: edtMediaPlayers, browsers: edtBrowsers, compSdr: appsCtl.compSdr
+            , dimChk: chkDimSound, wakeChk: chkWakeSound, dimSound: ddlDimSound, wakeSound: ddlWakeSound, volume: sldSoundVol, volumeTxt: txtSoundVol}
         careUi := {deskHide: chkDeskHide, cursorHide: chkCursorHide, deskIdle: edtDeskIdle, remind: chkRefreshRem
             , days: edtRefreshDays, hours: edtRefreshHours, mins: edtRefreshMins, style: ddlAlertStyle
-            , popupSound: ddlPopupSound, popupMon: ddlPopupMon, dimChk: chkDimSound, wakeChk: chkWakeSound
-            , dimSound: ddlDimSound, wakeSound: ddlWakeSound, volume: sldSoundVol, volumeTxt: txtSoundVol
+            , popupSound: ddlPopupSound, popupMon: ddlPopupMon
             , syncDesk: syncDeskHideState, syncRemind: syncRefreshRemState}
         resetStore[iconsTabIdx] := {name: "General", fn: ResetGeneralTab.Bind(genUi)
-            , note: "Resets startup options, app lists and the tray menu. The app lists are cleared. Theme and Run as administrator stay as they are."}
+            , note: "Resets startup options, sound alerts and the tray menu. Theme and Run as administrator stay as they are."}
+        resetStore[appsTabIdx] := {name: "Apps", fn: ResetAppsTab.Bind(genUi)
+            , note: "Clears Competitive Games and Never Dim, turns Auto-SDR off, and restores the built-in players and browsers."}
         resetStore[careTabIdx] := {name: "OLED Care", fn: ResetCareTab.Bind(careUi)
-            , note: "Resets icons and cursor, pixel refresh reminder, sounds and taskbar. Long-idle display off and stats stay as they are."}
+            , note: "Resets icons and cursor, pixel refresh reminder and taskbar. Long-idle display off and stats stay as they are."}
         resetStore[zonesTabIdx] := {name: "Zones", fn: ResetZonesTab
             , note: "Turns zones off and resets dim level and fade. Your drawn zones are kept."}
         resetStore[autoTabIdx] := {name: "Automation", fn: ResetAutomationTab
             , note: "Turns automation off and resets the exit delay. Your games, apps and file paths are kept."}
+        resetStore[1] := {name: "Monitor " priIdx, fn: MonitorResetPage.Bind(g), note: "Delays, dim levels, fade speed and HDR options for this monitor go back to their defaults."}
+        resetStore[1].name := "Monitor " MonSw().sel
         btnResetTab := g.AddButton("x84 y" buttonsY " w130 h30", "Reset This Tab")
         StyleControlTheme(btnResetTab, UI_Dark_Mode)
         btnResetTab.OnEvent("Click", (*) => ResetCurrentTab(tabs.Value))
@@ -2586,9 +2670,9 @@ OpenSettingsGui(initialTab := 0) {
           collectAndApply := (closeAfter) => (
             SetSoundSelections(ddlDimSound.Text, ddlWakeSound.Text),
             SetWakeMode(MonitorGetPrimary(), ddlPriWake.Value),
-            SetWakeAllMonitors(chkPriWakeAll.Value),
             SetGentleDim(MonitorGetPrimary(), chkPriGentle.Value),
             CommitBrowserTab(),
+            MonSwSave(),
             NeverDim.SetShare(chkShareNever.Value),
             CommitAutoUpdateCheck(),
             ZoneDimming.ApplyAndSave(),
@@ -2629,6 +2713,7 @@ OpenSettingsGui(initialTab := 0) {
         SyncSettingsLiveRefreshTimer()
         SetTimer(SyncSettingsLiveRefreshTimer, 1000)
         SetTimer(StatsTabLiveTick, 1000)    ; Stats tab numbers (armed after Show, like the timers above)
+        SetTimer(RepaintNumberBoxes, 1000)    ; workaround for number boxes going blank
 } catch as err {
         try DebugLogEvent(Format("OpenSettingsGui error: {} ({}:{})", err.Message, err.File, err.Line), "ERROR")
         MsgBox(Format("OpenSettingsGui failed:`n{}`n{}:{}", err.Message, err.File, err.Line), "OLED Engine", "Icon!")
@@ -2728,10 +2813,25 @@ OnSettingsWheel(wParam, lParam, msg, hwnd) {
 }
 
 OnMouseMoveMsg(wParam, lParam, msg, hwnd) {
-    global isDraggingTrayRow, SettingsTabsCtrl
+    global isDraggingTrayRow, SettingsTabsCtrl, HdrSwitchMap
+    if HdrSwitchMap.Has(hwnd) {    ; SDR | HDR switch: repaint when the mouse moves to the other half
+        info := HdrSwitchMap[hwnd]
+        rc := Buffer(16, 0)
+        DllCall("GetClientRect", "Ptr", hwnd, "Ptr", rc)
+        side := (lParam & 0xFFFF) < NumGet(rc, 8, "Int") // 2 ? 1 : 2
+        if (info.hot != side) {
+            info.hot := side
+            DllCall("InvalidateRect", "Ptr", hwnd, "Ptr", 0, "Int", 0)
+        }
+    }
     try {
         if (IsObject(SettingsTabsCtrl) && hwnd = SettingsTabsCtrl.Hwnd) {
             StartTabHoverAnim()
+            ; [hover-pop] paint a newly entered tab right now instead of waiting for the next timer tick
+            x := lParam & 0xFFFF, y := (lParam >> 16) & 0xFFFF
+            if (GetTabIndexAtClientPoint(hwnd, x, y) != TabHoverState().hot) {
+                TabHoverFrame()
+            }
         }
     }
     if !isDraggingTrayRow {
@@ -2919,7 +3019,6 @@ CommitSettingsFromGui(
     for mIdx, mc in extraMonTabCtrls {
         SetExtraMonSetting(mIdx, "Auto",          mc.chkAuto.Value)
         SetWakeMode(mIdx, mc.ddlWake.Value)
-        SetWakeAllMonitors(mc.chkWakeAll.Value)
         SetGentleDim(mIdx, mc.chkGentle.Value)
         ; When HDR is not reported as supported the checkboxes are disabled and unchecked, so keep the saved values
         if mc.hdrSupported {
@@ -3059,3 +3158,30 @@ Desktop_Hide_Enabled          := !!deskHide
 ; 9. MAIN IDLE ENGINE (PER-MONITOR 3–5 OVERRIDES & EXCLUSION LIST SUPPORT)
 ; ==============================================================================
 ;   -> this section now lives in: scripts\Monitors.ahk, scripts\Wake.ahk, scripts\IdleEngine.ahk, scripts\DesktopIcons.ahk, scripts\Cursor.ahk
+; "Reset This Tab" on a monitor page presses that page's own "Reset Defaults"
+MonitorResetPage(g) {
+    for ctl in g {
+        if (ctl.Type = "Button" && ctl.Text = "Reset Defaults" && ctl.Visible) {
+            SendMessage(0xF5, 0, 0, ctl)    ; BM_CLICK
+            return
+        }
+    }
+}
+
+; Workaround: redraws the number boxes and their arrows once a second while Settings is on screen
+RepaintNumberBoxes() {
+    global SettingsGui
+    if (!IsObject(SettingsGui) || IsWindowDragActive() || TabGlideActive()) {
+        return
+    }
+    try {
+        if !DllCall("IsWindowVisible", "Ptr", SettingsGui.Hwnd, "Int") {
+            return
+        }
+        for ctrl in SettingsGui {
+            if ((ctrl.Type = "Edit" || ctrl.Type = "UpDown") && ctrl.Visible) {
+                DllCall("RedrawWindow", "Ptr", ctrl.Hwnd, "Ptr", 0, "Ptr", 0, "UInt", 0x0401)    ; INVALIDATE | FRAME
+            }
+        }
+    }
+}

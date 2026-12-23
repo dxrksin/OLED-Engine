@@ -85,6 +85,9 @@ AcquireSingleInstanceMutex(waitForHandoff := false) {
         err := A_LastError
         if (h && err != 183) {
             gSingleInstanceMutex := h
+            if waitForHandoff {
+                SetTimer(ShowReloadedTip, -2000)    ; [reload] confirm which files were loaded
+            }
             return true
         }
         if h {
@@ -94,7 +97,15 @@ AcquireSingleInstanceMutex(waitForHandoff := false) {
             Sleep(50)
         }
     }
+    ; [reload] running the file again while a copy is active used to do nothing, silently
+    if !(waitForHandoff || HasStartupArg()) {
+        MsgBox("OLED Engine is already running, so this copy was not started.`nUse Reload Script in the tray to load your changes.", "OLED Engine", "Iconi T8")
+    }
     return false
+}
+
+; [reload] No popup after a reload (the function stays because the main script calls it)
+ShowReloadedTip() {
 }
 
 ReleaseSingleInstanceMutex() {
@@ -108,6 +119,12 @@ ReleaseSingleInstanceMutex() {
 ; Clean restart that hands off the single-instance mutex and does not rely on FindWindow (which can hit --cursor-watchdog).
 SafeReload() {
     try {
+        ; [reload] check the new code first: if it has an error, keep the current copy running
+        if !A_IsCompiled && RunWait('"' A_AhkPath '" /validate "' A_ScriptFullPath '"') != 0 {
+            MsgBox("Reload cancelled: the new code did not load. The old version is still running.", "OLED Engine", "Icon!")
+            return
+        }
+        try FlushPendingSaves()    ; [reload] finish writing the script before the new copy reads it
         handoffArgs := " --wait-pid " ProcessExist()
         ReleaseSingleInstanceMutex()
         if A_IsCompiled {

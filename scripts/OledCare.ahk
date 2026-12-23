@@ -62,16 +62,17 @@ CheckStartupOledRefreshReminder() {
         lastRefreshPromptTick := A_TickCount
         pendingRefreshReminder := false
         DebugLogEvent("Pixel refresh is already overdue at startup (active time " FormatDuration(oledActiveMsSinceRefresh) ") - showing the reminder")
-        if (OLED_Refresh_Alert_Style = "Notification") {
-            try TrayTip("Active time: " FormatDuration(oledActiveMsSinceRefresh) " — run manual OSD pixel refresh.", "Pixel Refresh Reminder", 1)
-        } else {
-            ShowRefreshReminderPopup()
-        }
+        DispatchRefreshReminderAlert()    ; holds the alert while a competitive game is running
     }
 }
 
 DispatchRefreshReminderAlert() {
     global OLED_Refresh_Alert_Style, oledActiveMsSinceRefresh, pendingRefreshReminder
+
+    if IsCompGameRunning() {    ; no popup or notification during a competitive game, shown after it closes
+        pendingRefreshReminder := true
+        return
+    }
 
     if (OLED_Refresh_Alert_Style = "Notification") {
         pendingRefreshReminder := false
@@ -295,11 +296,27 @@ TickOledCare() {
         primaryDimmedMs += delta
         blackedOut := isManualBlackoutOn || currentPrimaryAlpha >= 255 || primaryOff
         if !blackedOut {
-            oledActiveMsSinceRefresh += delta    ; dim keeps counting, blackout / screen off pauses
+            ; counted below, once for all tracked monitors
         }
     } else {
         primaryUndimmedMs += delta
-        oledActiveMsSinceRefresh += delta
+    }
+    ; [refresh-track] one counter: it runs while ANY tracked (OLED) monitor is lit. Dim counts, blackout / off does not
+    for i in RefreshTrackedMonitors() {
+        if (i = MonitorGetPrimary()) {
+            lit := !(isManualBlackoutOn || currentPrimaryAlpha >= 255 || primaryOff)
+        } else {
+            lit := !(displaysOff || longIdleDdcOff.Has(i))
+            try {
+                if (lit && IsExtraMonDimmedNow(i) && GetEffectiveExtraMonAlpha(i) >= 255) {
+                    lit := false
+                }
+            }
+        }
+        if lit {
+            oledActiveMsSinceRefresh += delta
+            break
+        }
     }
 
     if (GetDetectedMonitorCount() > 1) {
@@ -357,6 +374,13 @@ TickOledCare() {
 
     UpdateTrayRefreshVisuals(false)
 
+    ; a reminder already on screen when a competitive game starts is closed and shown again later
+    global RefreshPromptGui
+    if (IsObject(RefreshPromptGui) && IsCompGameRunning()) {
+        CloseRefreshPromptGui()
+        pendingRefreshReminder := true
+    }
+
     if OLED_Refresh_Reminder_Enabled {
         thresholdMs := GetRefreshReminderThresholdMs()
         if (thresholdMs > 0 && oledActiveMsSinceRefresh >= thresholdMs && (lastRefreshPromptTick = 0 || now - lastRefreshPromptTick >= 900000)) {
@@ -376,9 +400,9 @@ TickOledCare() {
 ; GUI -> logic: OLED Care tab. OledCare.ahk (reminder), Sounds.ahk, Cursor.ahk, DesktopIcons.ahk; long-idle rows: BuildLongIdleCareRows -> LongIdle.ahk
 ; Builds the tab into g / tabs and returns the controls (and the two sync closures) the Apply and Reset code in OpenSettingsGui needs.
 BuildOledCareTab(g, tabs, lay, careTabIdx, priIdx) {
-    global CareUiRefs, Desktop_Hide_Enabled, Desktop_Idle_Sec, Dim_Sound_Enabled, Dim_Sound_Name, Icon_Fade_Ms, OLED_Refresh_Alert_Style
+    global CareUiRefs, Desktop_Hide_Enabled, Desktop_Idle_Sec, Icon_Fade_Ms, OLED_Refresh_Alert_Style
     global OLED_Refresh_Popup_Monitor, OLED_Refresh_Popup_Sound, OLED_Refresh_Reminder_Days, OLED_Refresh_Reminder_Enabled
-    global OLED_Refresh_Reminder_Hours, OLED_Refresh_Reminder_Minutes, UI_Dark_Mode, Wake_Sound_Enabled, Wake_Sound_Name, oledActiveMsSinceRefresh
+    global OLED_Refresh_Reminder_Hours, OLED_Refresh_Reminder_Minutes, UI_Dark_Mode, oledActiveMsSinceRefresh
 
     ; --------------------------------------------------------------------------
     ; TAB: OLED CARE
@@ -388,25 +412,166 @@ BuildOledCareTab(g, tabs, lay, careTabIdx, priIdx) {
     careSt := GetOledRefreshStatus()
     isCareAlert := (careSt.state >= 1)
 
-    AddSectionBox(g, lay.bx, 46, lay.bw, 60, "Desktop Icons && Cursor  (0 = Disabled)", UI_Dark_Mode)
-           chkDeskHide := g.AddCheckbox("x42 y72 w" ((lay.iw - 156) // 2) " Checked" Desktop_Hide_Enabled, "Hide desktop icons on idle")
+    boxCareRefresh := AddSectionBox(g, lay.bx, 46, lay.bw, 180, "Pixel Refresh", UI_Dark_Mode)
+    tipPixelRefresh := "OLED screens slowly develop uneven wear. Most OLED monitors have a built-in 'Pixel Refresh' (or 'Panel Care') routine in their own on-screen menu that evens it out. This reminder tracks how long the screen has been on and NOT dimmed, and nudges you to run that routine once the interval below has passed."
+    RegisterGroupTitleTip(boxCareRefresh, 110, tipPixelRefresh)
+    txtCareSecBang := g.AddText("x" (lay.ir - 24) " y45 w24 +0x100", isCareAlert ? "!" : "")
+    txtCareSecBang.Visible := isCareAlert
+    txtCareSecBang.SetFont("s11 bold cFF3B30", "Segoe UI")
+
+    chkRefreshRem := g.AddCheckbox("x42 y68 w" (lay.iw - 158) " Checked" OLED_Refresh_Reminder_Enabled, "Remind me to run manual pixel refresh")
+    StyleControlTheme(chkRefreshRem, UI_Dark_Mode)
+    RegisterTip(chkRefreshRem, tipPixelRefresh)
+
+    t14 := g.AddText("x42 y98 +0x100", "Interval")
+    StyleControlTheme(t14, UI_Dark_Mode)
+    RegisterTip(t14, "How much undimmed screen time (days / hours / minutes) must pass after a pixel refresh before you get reminded again.")
+
+    edtRefreshDays := g.AddEdit("x136 y95 w46 Number")
+    StyleControlTheme(edtRefreshDays, UI_Dark_Mode)
+    edtRefreshDays.OnEvent("Change", MarkSettingsDirty)
+    udRefD := g.AddUpDown("Range0-365", OLED_Refresh_Reminder_Days)
+    tDayLbl := g.AddText("x186 y98 +0x100", "d")
+    StyleControlTheme(tDayLbl, UI_Dark_Mode)
+
+    edtRefreshHours := g.AddEdit("x204 y95 w46 Number")
+    StyleControlTheme(edtRefreshHours, UI_Dark_Mode)
+    edtRefreshHours.OnEvent("Change", MarkSettingsDirty)
+    udRefH := g.AddUpDown("Range0-23", OLED_Refresh_Reminder_Hours)
+    t15 := g.AddText("x254 y98 +0x100", "hr")
+    StyleControlTheme(t15, UI_Dark_Mode)
+
+    edtRefreshMins := g.AddEdit("x276 y95 w46 Number")
+    StyleControlTheme(edtRefreshMins, UI_Dark_Mode)
+    edtRefreshMins.OnEvent("Change", MarkSettingsDirty)
+    udRefM := g.AddUpDown("Range0-59", OLED_Refresh_Reminder_Minutes)
+    t16 := g.AddText("x326 y98 +0x100", "min")
+    StyleControlTheme(t16, UI_Dark_Mode)
+
+    tAlertStyle := g.AddText("x42 y128 +0x100", "Alert Style")
+    StyleControlTheme(tAlertStyle, UI_Dark_Mode)
+    RegisterTip(tAlertStyle, "Popup: a small window on the chosen monitor. Notification: a Windows tray notification. While you are in a game or fullscreen app the reminder waits until you leave it.")
+    ddlAlertStyle := g.AddDropDownList("x136 y124 w200", ["Popup", "Notification"])
+    ddlAlertStyle.Text := (OLED_Refresh_Alert_Style = "Notification") ? "Notification" : "Popup"
+    StyleControlTheme(ddlAlertStyle, UI_Dark_Mode)
+
+    tPopupSound := g.AddText("x42 y158 +0x100", "Popup Sound")
+    StyleControlTheme(tPopupSound, UI_Dark_Mode)
+    ddlPopupSound := g.AddDropDownList("x136 y154 w200", GetSoundChoices())
+    ddlPopupSound.Text := NormalizeSoundName(OLED_Refresh_Popup_Sound)
+    StyleControlTheme(ddlPopupSound, UI_Dark_Mode)
+    ddlPopupSound.OnEvent("Change", (*) => (PlaySoundByName(ddlPopupSound.Text), MarkSettingsDirty()))
+    RegisterTip(ddlPopupSound, "Sound played when the Popup reminder appears. Pick one to hear it right away.")
+
+tPopupMon := g.AddText("x42 y188 +0x100", "Popup Monitor")
+    StyleControlTheme(tPopupMon, UI_Dark_Mode)
+    connectedCount := GetDetectedMonitorCount()
+    monChoices := []
+    Loop connectedCount {
+        mIdx := A_Index
+        mainTag := (mIdx = priIdx) ? " [Main]" : ""
+        monChoices.Push("Monitor " mIdx mainTag " (" GetFriendlyMonitorName(mIdx) ")")
+    }
+    defaultPopupMon := (OLED_Refresh_Popup_Monitor >= 1 && OLED_Refresh_Popup_Monitor <= connectedCount)
+        ? OLED_Refresh_Popup_Monitor
+        : priIdx
+    ddlPopupMon := g.AddDropDownList("x136 y184 w200 Choose" defaultPopupMon, monChoices)
+    StyleControlTheme(ddlPopupMon, UI_Dark_Mode)
+    RegisterTip(ddlPopupMon, "Select which connected monitor displays the Pixel Refresh popup (defaults to the main monitor).")
+    ddlPopupMon.OnEvent("Change", MarkSettingsDirty)
+
+    btnTestPopupSound := g.AddButton("x" lay.c2x " y184 w" ((lay.colW - 8) // 2) " h24", "Test Popup")
+    StyleControlTheme(btnTestPopupSound, UI_Dark_Mode)
+    RegisterTip(btnTestPopupSound, "Shows the reminder popup right now so you can see how it looks and sounds.")
+    btnTestPopupSound.OnEvent("Click", (*) => (
+        OLED_Refresh_Popup_Monitor := ddlPopupMon.Value,
+        OLED_Refresh_Popup_Sound := ddlPopupSound.Text,
+        CloseRefreshPromptGui(),
+        ShowRefreshReminderPopup()
+    ))
+
+    txtOledHours := g.AddText("x" lay.c2x " y90 w" lay.colW " +0x100", "Active time since refresh: " FormatDuration(oledActiveMsSinceRefresh))
+    StyleControlTheme(txtOledHours, UI_Dark_Mode, true)
+    RegisterTip(txtOledHours, "Time any tracked monitor has been on since the last pixel refresh. Dimmed time counts; blacked-out or off time does not.")
+
+    btnLogRefresh := g.AddButton("x" (lay.ir - (lay.colW - 8) // 2) " y184 w" ((lay.colW - 8) // 2) " h24", isCareAlert ? "[!] Mark Pixel Refreshed" : "Mark Pixel Refreshed")
+    StyleControlTheme(btnLogRefresh, UI_Dark_Mode)
+    if isCareAlert {
+        btnLogRefresh.SetFont("s9.5 bold cFF3B30", "Segoe UI")
+    }
+    RegisterTip(btnLogRefresh, "Click this AFTER you have run the pixel refresh from your monitor's own menu. It sets the active-time counter back to zero and clears the reminder. It does not start a refresh itself.")
+    txtBtnCareBang := g.AddText("x" (lay.ir - 154) " y72 w150 +0x100 +0x2", isCareAlert ? "! Pixel refresh is due" : "")
+    txtBtnCareBang.SetFont("s9.5 bold cFF3B30", "Segoe UI")
+
+    barRefresh := g.AddProgress("x" lay.c2x " y111 w" lay.colW " h6 -Theme -E0x20000 Range0-1000 c" Format("{:06X}", RgbToBgr(GetWindowsAccentColorBGR())) " Background" Format("{:06X}", BoxColor(0.16)))
+    txtRefreshLeft := g.AddText("x" lay.c2x " y124 w" lay.colW " h20 +0x100", "")
+    StyleControlTheme(txtRefreshLeft, UI_Dark_Mode, true)
+    CareRefreshBarStart(barRefresh, txtRefreshLeft)
+    btnTrack := g.AddButton("x" lay.c2x " y156 w" lay.colW " h24", RefreshTrackedLabel())
+    StyleControlTheme(btnTrack, UI_Dark_Mode)
+    RegisterTip(btnTrack, "Tick your OLED monitors. Active time counts while any ticked monitor is on and not blacked out. Saved as soon as you tick.")
+    btnTrack.OnEvent("Click", (*) => ShowRefreshTrackMenu(btnTrack))
+
+    CareUiRefs := Map(
+        "box", boxCareRefresh,
+        "secBang", txtCareSecBang,
+        "btn", btnLogRefresh,
+        "btnBang", txtBtnCareBang,
+        "hoursTxt", txtOledHours
+    )
+
+    btnLogRefresh.OnEvent("Click", (*) => (
+        MarkPixelRefreshed(),
+        txtOledHours.Text := "Active time since refresh: 0m 0s"
+    ))
+
+    refreshDependentCtrls := [
+        t14, edtRefreshDays, udRefD, tDayLbl, edtRefreshHours, udRefH, t15, edtRefreshMins, udRefM, t16,
+        tAlertStyle, ddlAlertStyle, tPopupSound, ddlPopupSound, tPopupMon, ddlPopupMon,
+        btnTestPopupSound, txtOledHours, btnLogRefresh, txtRefreshLeft, btnTrack
+    ]
+    popupOnlyCtrls := [tPopupSound, ddlPopupSound, tPopupMon, ddlPopupMon, btnTestPopupSound]
+
+    syncRefreshRemState := (markDirty := true) => (
+        remOn := !!chkRefreshRem.Value,
+        SetControlsEnabled(refreshDependentCtrls, remOn),
+        (remOn ? SetControlsEnabled(popupOnlyCtrls, ddlAlertStyle.Text = "Popup") : 0),
+        (markDirty ? MarkSettingsDirty() : 0)
+    )
+
+    chkRefreshRem.OnEvent("Click", (*) => syncRefreshRemState(true))
+    ddlAlertStyle.OnEvent("Change", (*) => syncRefreshRemState(true))
+    syncRefreshRemState(false)
+
+    ; Turn displays off after a long idle (all monitors, one, or several) - its own section under Pixel Refresh
+    boxLongIdle := AddSectionBox(g, lay.bx, 240, lay.bw, 92, "Display Off After Long Idle", UI_Dark_Mode)
+    RegisterGroupTitleTip(boxLongIdle, 210, "Turns your screens completely off after a long time without input, so an OLED can rest and run its own care cycle.")
+    BuildLongIdleCareRows(g, UI_Dark_Mode, 264, 296)
+
+                   AddSectionBox(g, lay.bx, 346, lay.bw, 124, "Taskbar (OLED Burn-In Protection)", UI_Dark_Mode)
+    chkCareTbar := TaskbarDimming.BuildCareUI(g, lay, UI_Dark_Mode, 370, Taskbar_AutoHide_Enabled)
+    RegisterTip(chkCareTbar, "Enables or disables Windows' built-in 'Automatically hide the taskbar' setting when you click Apply or Save & Close. Greyed out while 'Dim the taskbar' is on.")
+    chkCareTbar.OnEvent("Click", MarkSettingsDirty)
+
+    AddSectionBox(g, lay.bx, 484, lay.bw, 60, "Desktop Icons && Cursor  (0 = Disabled)", UI_Dark_Mode)
+           chkDeskHide := g.AddCheckbox("x42 y510 w" ((lay.iw - 156) // 2) " Checked" Desktop_Hide_Enabled, "Hide desktop icons on idle")
     StyleControlTheme(chkDeskHide, UI_Dark_Mode)
-    chkCursorHide := g.AddCheckbox("x" (42 + (lay.iw - 156) // 2) " y72 w" ((lay.iw - 156) // 2) " Checked" Cursor_Hide_Enabled, "Hide cursor on idle")
+    chkCursorHide := g.AddCheckbox("x" lay.c2x " y510 w" (lay.colW - 156) " Checked" Cursor_Hide_Enabled, "Hide cursor on idle")
     StyleControlTheme(chkCursorHide, UI_Dark_Mode)
     global CursorHideChkCtrl
     CursorHideChkCtrl := chkCursorHide
    RegisterTip(chkDeskHide, "Hides the mouse cursor and desktop icons when idle. Press Ctrl+Alt+C anytime to bring the cursor back.")
 
-    t21 := g.AddText("x" (lay.ir - 148) " y74 w86 +0x100", "Idle Delay (s)")
+    t21 := g.AddText("x" (lay.ir - 148) " y512 w86 +0x100", "Idle Delay (s)")
     StyleControlTheme(t21, UI_Dark_Mode)
-    edtDeskIdle := g.AddEdit("x" (lay.ir - 54) " y70 w54 Number")
+    edtDeskIdle := g.AddEdit("x" (lay.ir - 54) " y508 w54 Number")
     StyleControlTheme(edtDeskIdle, UI_Dark_Mode)
     edtDeskIdle.OnEvent("Change", MarkSettingsDirty)
     udDesk := g.AddUpDown("+0x80 Range0-3600", Desktop_Idle_Sec)
-            tIconFade := g.AddText("x" lay.ix " y72 w72 +0x100", "Fade")
+            tIconFade := g.AddText("x" lay.ix " y510 w72 +0x100", "Fade")
     StyleControlTheme(tIconFade, UI_Dark_Mode)
-    sldIconFade := g.AddSlider("x" (lay.ix + 74) " y70 w" (lay.colW - 74 - 58) " NoTicks ToolTip +AltSubmit Range0-2000", Icon_Fade_Ms)
-    txtIconFade := g.AddText("x" (lay.ix + lay.colW - 54) " y72 w54 +0x100", Icon_Fade_Ms " ms")
+    sldIconFade := g.AddSlider("x" (lay.ix + 74) " y508 w" (lay.colW - 74 - 58) " NoTicks ToolTip +AltSubmit Range0-2000", Icon_Fade_Ms)
+    txtIconFade := g.AddText("x" (lay.ix + lay.colW - 54) " y510 w54 +0x100", Icon_Fade_Ms " ms")
     StyleControlTheme(sldIconFade, UI_Dark_Mode)
     sldIconFade.OnEvent("Change", (*) => (txtIconFade.Text := sldIconFade.Value " ms", DllCall("RedrawWindow", "Ptr", sldIconFade.Hwnd, "Ptr", 0, "Ptr", 0, "UInt", 0x0101), MarkSettingsDirty()))
             for c in [tIconFade, sldIconFade, txtIconFade] {
@@ -426,164 +591,36 @@ BuildOledCareTab(g, tabs, lay, careTabIdx, priIdx) {
     chkCursorHide.OnEvent("Click", (*) => syncDeskHideState(true))
     syncDeskHideState(false)
 
-    boxCareRefresh := AddSectionBox(g, lay.bx, 114, lay.bw, 180, "Pixel Refresh", UI_Dark_Mode)
-    tipPixelRefresh := "OLED screens slowly develop uneven wear. Most OLED monitors have a built-in 'Pixel Refresh' (or 'Panel Care') routine in their own on-screen menu that evens it out. This reminder tracks how long the screen has been on and NOT dimmed, and nudges you to run that routine once the interval below has passed."
-    RegisterGroupTitleTip(boxCareRefresh, 110, tipPixelRefresh)
-    txtCareSecBang := g.AddText("x" (lay.ir - 24) " y113 w24 +0x100", isCareAlert ? "!" : "")
-    txtCareSecBang.SetFont("s11 bold cFF3B30", "Segoe UI")
+    return {chkCareTbar: chkCareTbar, chkCursorHide: chkCursorHide, chkDeskHide: chkDeskHide, chkRefreshRem: chkRefreshRem
+        , ddlAlertStyle: ddlAlertStyle, ddlPopupMon: ddlPopupMon, ddlPopupSound: ddlPopupSound
+        , edtDeskIdle: edtDeskIdle, edtRefreshDays: edtRefreshDays, edtRefreshHours: edtRefreshHours, edtRefreshMins: edtRefreshMins
+        , sldIconFade: sldIconFade, syncDeskHideState: syncDeskHideState, syncRefreshRemState: syncRefreshRemState}
+}
 
-    chkRefreshRem := g.AddCheckbox("x42 y136 w" (lay.iw - 158) " Checked" OLED_Refresh_Reminder_Enabled, "Remind me to run manual pixel refresh")
-    StyleControlTheme(chkRefreshRem, UI_Dark_Mode)
-    RegisterTip(chkRefreshRem, tipPixelRefresh)
-
-    t14 := g.AddText("x42 y166 +0x100", "Interval")
-    StyleControlTheme(t14, UI_Dark_Mode)
-    RegisterTip(t14, "How much undimmed screen time (days / hours / minutes) must pass after a pixel refresh before you get reminded again.")
-
-    edtRefreshDays := g.AddEdit("x96 y163 w46 Number")
-    StyleControlTheme(edtRefreshDays, UI_Dark_Mode)
-    edtRefreshDays.OnEvent("Change", MarkSettingsDirty)
-    udRefD := g.AddUpDown("Range0-365", OLED_Refresh_Reminder_Days)
-    tDayLbl := g.AddText("x146 y166 +0x100", "d")
-    StyleControlTheme(tDayLbl, UI_Dark_Mode)
-
-    edtRefreshHours := g.AddEdit("x164 y163 w46 Number")
-    StyleControlTheme(edtRefreshHours, UI_Dark_Mode)
-    edtRefreshHours.OnEvent("Change", MarkSettingsDirty)
-    udRefH := g.AddUpDown("Range0-23", OLED_Refresh_Reminder_Hours)
-    t15 := g.AddText("x214 y166 +0x100", "hr")
-    StyleControlTheme(t15, UI_Dark_Mode)
-
-    edtRefreshMins := g.AddEdit("x236 y163 w46 Number")
-    StyleControlTheme(edtRefreshMins, UI_Dark_Mode)
-    edtRefreshMins.OnEvent("Change", MarkSettingsDirty)
-    udRefM := g.AddUpDown("Range0-59", OLED_Refresh_Reminder_Minutes)
-    t16 := g.AddText("x286 y166 +0x100", "min")
-    StyleControlTheme(t16, UI_Dark_Mode)
-
-    tAlertStyle := g.AddText("x42 y196 +0x100", "Alert Style")
-    StyleControlTheme(tAlertStyle, UI_Dark_Mode)
-    RegisterTip(tAlertStyle, "Popup: a small window on the chosen monitor. Notification: a Windows tray notification. While you are in a game or fullscreen app the reminder waits until you leave it.")
-    ddlAlertStyle := g.AddDropDownList("x126 y192 w" (lay.c2x - 16 - 126), ["Popup", "Notification"])
-    ddlAlertStyle.Text := (OLED_Refresh_Alert_Style = "Notification") ? "Notification" : "Popup"
-    StyleControlTheme(ddlAlertStyle, UI_Dark_Mode)
-
-    tPopupSound := g.AddText("x" lay.c2x " y196 +0x100", "Popup Sound")
-    StyleControlTheme(tPopupSound, UI_Dark_Mode)
-    ddlPopupSound := g.AddDropDownList("x" (lay.c2x + 90) " y192 w" (lay.ir - lay.c2x - 90), GetSoundChoices())
-    ddlPopupSound.Text := NormalizeSoundName(OLED_Refresh_Popup_Sound)
-    StyleControlTheme(ddlPopupSound, UI_Dark_Mode)
-    ddlPopupSound.OnEvent("Change", (*) => (PlaySoundByName(ddlPopupSound.Text), MarkSettingsDirty()))
-    RegisterTip(ddlPopupSound, "Sound played when the Popup reminder appears. Pick one to hear it right away.")
-
-tPopupMon := g.AddText("x42 y226 +0x100", "Popup Monitor")
-    StyleControlTheme(tPopupMon, UI_Dark_Mode)
-    connectedCount := GetDetectedMonitorCount()
-    monChoices := []
-    Loop connectedCount {
-        mIdx := A_Index
-        mainTag := (mIdx = priIdx) ? " [Main]" : ""
-        monChoices.Push("Monitor " mIdx mainTag " (" GetFriendlyMonitorName(mIdx) ")")
+; Progress bar and "next reminder" line in the Pixel Refresh box; stops by itself once Settings is closed
+CareRefreshBarStart(bar, txt) {
+    static timer := 0
+    if timer {
+        SetTimer(timer, 0)
     }
-    defaultPopupMon := (OLED_Refresh_Popup_Monitor >= 1 && OLED_Refresh_Popup_Monitor <= connectedCount)
-        ? OLED_Refresh_Popup_Monitor
-        : priIdx
-    ddlPopupMon := g.AddDropDownList("x136 y222 w" (lay.ir - 136) " Choose" defaultPopupMon, monChoices)
-    StyleControlTheme(ddlPopupMon, UI_Dark_Mode)
-    RegisterTip(ddlPopupMon, "Select which connected monitor displays the Pixel Refresh popup (defaults to the main monitor).")
-    ddlPopupMon.OnEvent("Change", MarkSettingsDirty)
+    timer := Tick
+    SetTimer(timer, 2000)
+    Tick()
 
-    btnTestPopupSound := g.AddButton("x42 y256 w122 h24", "Test Popup")
-    StyleControlTheme(btnTestPopupSound, UI_Dark_Mode)
-    RegisterTip(btnTestPopupSound, "Shows the reminder popup right now so you can see how it looks and sounds.")
-    btnTestPopupSound.OnEvent("Click", (*) => (
-        OLED_Refresh_Popup_Monitor := ddlPopupMon.Value,
-        OLED_Refresh_Popup_Sound := ddlPopupSound.Text,
-        CloseRefreshPromptGui(),
-        ShowRefreshReminderPopup()
-    ))
-
-    txtOledHours := g.AddText("x174 y260 w" (lay.ir - 174 - 8 - 190) " +0x100", "Active time since refresh: " FormatDuration(oledActiveMsSinceRefresh))
-    StyleControlTheme(txtOledHours, UI_Dark_Mode, true)
-    RegisterTip(txtOledHours, "Time Monitor 1 has been on and undimmed since the last pixel refresh. Dimmed or blacked-out time does not count.")
-
-    btnLogRefresh := g.AddButton("x" (lay.ir - 190) " y254 w190 h28", isCareAlert ? "[!] Mark Pixel Refreshed" : "Mark Pixel Refreshed")
-    StyleControlTheme(btnLogRefresh, UI_Dark_Mode)
-    if isCareAlert {
-        btnLogRefresh.SetFont("s9.5 bold cFF3B30", "Segoe UI")
+    Tick() {
+        try {
+            st := GetOledRefreshStatus()
+            bar.Value := Round(Min(100.0, st.pct) * 10)
+            line := st.thresholdMs <= 0 || st.pct = 0 && st.remainingMs = 0 ? "Reminder is off"
+                : st.state = 2 ? "Pixel refresh is due"
+                : Floor(st.pct) "% of your interval, " FormatDuration(st.remainingMs, false) " to go"
+            if (txt.Text != line) {
+                txt.Text := line
+            }
+        } catch {
+            SetTimer(timer, 0)    ; the window is gone
+        }
     }
-    RegisterTip(btnLogRefresh, "Click this AFTER you have run the pixel refresh from your monitor's own menu. It sets the active-time counter back to zero and clears the reminder. It does not start a refresh itself.")
-    txtBtnCareBang := g.AddText("x" (lay.ir - 154) " y140 w150 +0x100 +0x2", isCareAlert ? "! Pixel refresh is due" : "")
-    txtBtnCareBang.SetFont("s9.5 bold cFF3B30", "Segoe UI")
-
-    CareUiRefs := Map(
-        "box", boxCareRefresh,
-        "secBang", txtCareSecBang,
-        "btn", btnLogRefresh,
-        "btnBang", txtBtnCareBang,
-        "hoursTxt", txtOledHours
-    )
-
-    btnLogRefresh.OnEvent("Click", (*) => (
-        MarkPixelRefreshed(),
-        txtOledHours.Text := "Active time since refresh: 0m 0s"
-    ))
-
-    refreshDependentCtrls := [
-        t14, edtRefreshDays, udRefD, tDayLbl, edtRefreshHours, udRefH, t15, edtRefreshMins, udRefM, t16,
-        tAlertStyle, ddlAlertStyle, tPopupSound, ddlPopupSound, tPopupMon, ddlPopupMon,
-        btnTestPopupSound, txtOledHours, btnLogRefresh
-    ]
-    popupOnlyCtrls := [tPopupSound, ddlPopupSound, tPopupMon, ddlPopupMon, btnTestPopupSound]
-
-    syncRefreshRemState := (markDirty := true) => (
-        remOn := !!chkRefreshRem.Value,
-        SetControlsEnabled(refreshDependentCtrls, remOn),
-        (remOn ? SetControlsEnabled(popupOnlyCtrls, ddlAlertStyle.Text = "Popup") : 0),
-        (markDirty ? MarkSettingsDirty() : 0)
-    )
-
-    chkRefreshRem.OnEvent("Click", (*) => syncRefreshRemState(true))
-    ddlAlertStyle.OnEvent("Change", (*) => syncRefreshRemState(true))
-    syncRefreshRemState(false)
-
-    ; Turn displays off after a long idle (all monitors, one, or several) - its own section under Pixel Refresh
-    boxLongIdle := AddSectionBox(g, lay.bx, 302, lay.bw, 92, "Display Off After Long Idle", UI_Dark_Mode)
-    RegisterGroupTitleTip(boxLongIdle, 210, "Turns your screens completely off after a long time without input, so an OLED can rest and run its own care cycle.")
-    BuildLongIdleCareRows(g, UI_Dark_Mode, 326, 358)
-
-    AddSectionBox(g, lay.bx, 402, lay.bw, 134, "Sound Alerts", UI_Dark_Mode)
-    dimRow  := AddSoundRow(g, 424, "Sound on Dim / Blackout", Dim_Sound_Enabled, Dim_Sound_Name)
-    wakeRow := AddSoundRow(g, 458, "Sound on Wake", Wake_Sound_Enabled, Wake_Sound_Name)
-    chkDimSound  := dimRow.chk
-    ddlDimSound  := dimRow.ddl
-    chkWakeSound := wakeRow.chk
-    ddlWakeSound := wakeRow.ddl
-
-    sndSldX := lay.ix + 202
-    sndBtnX := lay.ir - 84
-    tSoundVol  := g.AddText("x42 y498 w" (sndSldX - 42 - 4) " +0x100", "Notification Volume")
-    sldSoundVol := g.AddSlider("x" sndSldX " y495 w" (sndBtnX - 6 - sndSldX) " NoTicks +AltSubmit Range0-3 TickInterval1 Page1", Sound_Volume_Step)
-    txtSoundVol := g.AddText("x" sndBtnX " y498 w84 +0x100", (Max(0, Min(3, Integer(Sound_Volume_Step))) + 1) " / 4")
-    for c in [tSoundVol, sldSoundVol, txtSoundVol] {
-        StyleControlTheme(c, UI_Dark_Mode)
-    }
-    RegisterTip(sldSoundVol, "4-click volume level (1 to 4) for popup, dim, and wake sounds.")
-    sldSoundVol.OnEvent("Change", (*) => (
-        txtSoundVol.Text := (Max(0, Min(3, Integer(sldSoundVol.Value))) + 1) " / 4",
-        SliderRedrawNoErase(sldSoundVol),
-        MarkSettingsDirty()
-    ))
-
-                   AddSectionBox(g, lay.bx, 544, lay.bw, 124, "Taskbar (OLED Burn-In Protection)", UI_Dark_Mode)
-    chkCareTbar := TaskbarDimming.BuildCareUI(g, lay, UI_Dark_Mode, 568, Taskbar_AutoHide_Enabled)
-    RegisterTip(chkCareTbar, "Enables or disables Windows' built-in 'Automatically hide the taskbar' setting when you click Apply or Save & Close. Greyed out while 'Dim the taskbar' is on.")
-    chkCareTbar.OnEvent("Click", MarkSettingsDirty)
-
-    return {chkCareTbar: chkCareTbar, chkCursorHide: chkCursorHide, chkDeskHide: chkDeskHide, chkDimSound: chkDimSound, chkRefreshRem: chkRefreshRem
-        , chkWakeSound: chkWakeSound, ddlAlertStyle: ddlAlertStyle, ddlDimSound: ddlDimSound, ddlPopupMon: ddlPopupMon, ddlPopupSound: ddlPopupSound
-        , ddlWakeSound: ddlWakeSound, edtDeskIdle: edtDeskIdle, edtRefreshDays: edtRefreshDays, edtRefreshHours: edtRefreshHours, edtRefreshMins: edtRefreshMins
-        , sldIconFade: sldIconFade, sldSoundVol: sldSoundVol, syncDeskHideState: syncDeskHideState, syncRefreshRemState: syncRefreshRemState, txtSoundVol: txtSoundVol}
 }
 
 ; Builds the Stats tab into g / tabs and returns the controls the Apply and Reset code in OpenSettingsGui needs.
@@ -610,8 +647,8 @@ BuildStatsTab(g, tabs, lay, statsTabIdx, priInfo, monCount, extraIndices, extraS
                 g.AddPicture("x" tx " y" (ty + 6) " w24 h24", "HICON:*" hIc)
             }
         }
-        capCtl := g.AddText("x" (tx + 32) " y" ty " w" (tileW - 40) " h16 +0x100", caption)
-        valCtl := g.AddText("x" (tx + 32) " y" (ty + 17) " w" (tileW - 40) " h24 +0x100", initText)
+        capCtl := g.AddText("x" (tx + 32) " y" ty " w" (tileW - 40) " h19 +0x100", caption)
+        valCtl := g.AddText("x" (tx + 32) " y" (ty + 19) " w" (tileW - 40) " h23 +0x100", initText)
         StyleControlTheme(capCtl, UI_Dark_Mode, true)
         StyleControlTheme(valCtl, UI_Dark_Mode)
         valCtl.SetFont("s11 bold", "Segoe UI")
@@ -749,17 +786,17 @@ BuildStatsTab(g, tabs, lay, statsTabIdx, priInfo, monCount, extraIndices, extraS
     btnWkCsv.OnEvent("Click", (*) => UsageStats.ExportByIndex(ddlWkCsv.Value, false))
     statDy += 84    ; everything below moves down by the height of this box
 
-   boxDbg := AddSectionBox(g, lay.bx, 326 + statDy, lay.bw, 120, "Debug Telemetry Log", UI_Dark_Mode)
-    chkDebugLog := g.AddCheckbox("x42 y" (348 + statDy) " w276 Checked" Debug_Log_Enabled, "Write debug telemetry log")
+   boxDbg := AddSectionBox(g, lay.bx, 326 + statDy, lay.bw, 120, "Debug Log", UI_Dark_Mode)
+    chkDebugLog := g.AddCheckbox("x42 y" (348 + statDy) " w276 Checked" Debug_Log_Enabled, "Write debug log")
     global DebugLogChkCtrl
     DebugLogChkCtrl := chkDebugLog
     StyleControlTheme(chkDebugLog, UI_Dark_Mode)
     RegisterTip(chkDebugLog, "Appends state, display mode, session lock, and dim/wake events to the configured log file.")
     chkDebugLog.OnEvent("Click", MarkSettingsDirty)
 
-    btnOpenDbgLog := g.AddButton("x" (lay.ir - 114) " y" (345 + statDy) " w114 h26", "📂  Open Log")
+    btnOpenDbgLog := g.AddButton("x" (lay.ir - 114) " y" (345 + statDy) " w114 h26", "📂  Debug Log")
     StyleControlTheme(btnOpenDbgLog, UI_Dark_Mode)
-    RegisterTip(btnOpenDbgLog, "Opens the debug log file in your default text editor.")
+    RegisterTip(btnOpenDbgLog, "Opens the log viewer (Notepad is still available from there).")
     btnOpenDbgLog.OnEvent("Click", (*) => OpenDebugLogFile(edtDbgLogPath.Value))
 
     lblDbgPath := g.AddText("x42 y" (386 + statDy) " w72 h20 +0x100", "Save To")
@@ -768,8 +805,8 @@ BuildStatsTab(g, tabs, lay, statsTabIdx, priInfo, monCount, extraIndices, extraS
     StyleControlTheme(lblDbgPath, UI_Dark_Mode)
     StyleControlTheme(edtDbgLogPath, UI_Dark_Mode)
     StyleControlTheme(btnBrowseDbgLog, UI_Dark_Mode)
-    RegisterTip(edtDbgLogPath, "Path where debug telemetry entries are written (leave blank or use default to write next to the script).")
-    RegisterTip(btnBrowseDbgLog, "Choose where to save the debug telemetry log file.")
+    RegisterTip(edtDbgLogPath, "Where the debug log is saved (leave blank or use default to write next to the script).")
+    RegisterTip(btnBrowseDbgLog, "Choose where to save the debug log file.")
     edtDbgLogPath.OnEvent("Change", MarkSettingsDirty)
     btnBrowseDbgLog.OnEvent("Click", (*) => BrowseDebugLogPath(edtDbgLogPath))
 
@@ -840,7 +877,7 @@ CloseRefreshPromptGui(*) {
 
 ; GUI -> logic: pixel-refresh popup window. Timing / when it fires: OledCare.ahk
 ShowRefreshReminderPopup() {
-    global RefreshPromptGui, UI_Dark_Mode, oledActiveMsSinceRefresh, OLED_Refresh_Popup_Sound, OLED_Refresh_Popup_Monitor
+    global RefreshPromptGui, UI_Dark_Mode, ThemeBgRgb, oledActiveMsSinceRefresh, OLED_Refresh_Popup_Sound, OLED_Refresh_Popup_Monitor
 
     if IsObject(RefreshPromptGui) {
         try {
@@ -860,19 +897,35 @@ ShowRefreshReminderPopup() {
 
     area := GetSafePopupMonitorWorkArea(OLED_Refresh_Popup_Monitor)
     g := Gui("+AlwaysOnTop +ToolWindow -MinimizeBox", "! Pixel Refresh Reminder")
-    ApplyGuiTheme(g, UI_Dark_Mode)
+    PanelZones._ThemePopup(g, UI_Dark_Mode)    ; [solid-popup] no blur / see-through on this reminder
+    g.BackColor := Format("{:06X}", ThemeBgRgb)
+    try DllCall("dwmapi\DwmSetWindowAttribute", "Ptr", g.Hwnd, "UInt", 38, "Int*", 1, "UInt", 4)    ; system backdrop: none
     g.MarginX := 16
     g.MarginY := 14
 
-    AddSectionBox(g, 16, 14, 360, 84, "!  Manual OSD Pixel Refresh Due", UI_Dark_Mode)
-    fbNote := area.fallback ? "`n(Monitor " OLED_Refresh_Popup_Monitor " disconnected — shown on Monitor " area.monIdx ")" : ""
-    txtMsg := g.AddText("x28 y36 w336", "Active time: " FormatDuration(oledActiveMsSinceRefresh) " (target: " FormatRefreshIntervalLabel() ").`nRun a manual pixel refresh in your monitor OSD." fbNote)
-    StyleControlTheme(txtMsg, UI_Dark_Mode)
-
-    btnReset := g.AddButton("x16 y110 w164 h28", "Mark Pixel Refreshed")
-    btnLater := g.AddButton("x+10 yp w96 h28 Default", "Dismiss")
+    accent := Format("{:06X}", BgrSwap(GetWindowsAccentColorBGR()))
+    g.AddProgress("x0 y0 w420 h5 -E0x20000 Background" accent)
+    title := g.AddText("x24 y24 w372", "Time for a pixel refresh")
+    title.SetFont("s15 bold", "Segoe UI")
+    lblA := g.AddText("x24 y68 w180", "Active time")
+    lblB := g.AddText("x216 y68 w180", "Reminder interval")
+    valA := g.AddText("x24 y88 w186", FormatDuration(oledActiveMsSinceRefresh))
+    valB := g.AddText("x216 y88 w186", FormatRefreshIntervalLabel())
+    for v in [valA, valB] {
+        v.SetFont("s13 w600", "Segoe UI")
+    }
+    g.AddText("x24 y126 w372 h2 0x10")
+    fbNote := area.fallback ? "`n(Monitor " OLED_Refresh_Popup_Monitor " is disconnected, so this is on Monitor " area.monIdx ".)" : ""
+    txtMsg := g.AddText("x24 y140 w372", "Open your monitor's own menu (OSD) and run Pixel Refresh. Then press the button below." fbNote)
+    txtMsg.SetFont("s10", "Segoe UI")
+    for c in [title, lblA, lblB, valA, valB, txtMsg] {
+        StyleControlTheme(c, UI_Dark_Mode)
+    }
+    btnReset := g.AddButton("x24 y200 w236 h36", "I've refreshed it")
+    btnLater := g.AddButton("x270 yp w126 h36 Default", "Remind me later")
     StyleControlTheme(btnReset, UI_Dark_Mode)
     StyleControlTheme(btnLater, UI_Dark_Mode)
+    g.MarginX := 0, g.MarginY := 20    ; the accent bar reaches the right edge
 
     RegisterTip(btnReset, "Click this AFTER you have run the pixel refresh from your monitor's own menu. It sets the active-time counter back to zero and clears the reminder.")
     RegisterTip(btnLater, "Hides this reminder for now. If a refresh is still due you will be reminded again in about 15 minutes.")
@@ -923,6 +976,7 @@ UpdateOledCareAlertUi() {
     try {
         if (CareUiRefs.Has("secBang") && IsObject(CareUiRefs["secBang"])) {
             CareUiRefs["secBang"].Text := isAlert ? "!" : ""
+            CareUiRefs["secBang"].Visible := isAlert
         }
     }
 
@@ -1475,7 +1529,7 @@ TrayDimmedMonitorsText() {
 BuildTrayTip(st, dimState, withCountdown := false) {
     global pauseResumeAtTick
     if (dimState = 1) {
-        line := "Gentle dim"
+        line := "Gentle"
     } else if (dimState = 2) {
         line := "Dimmed: " TrayDimmedMonitorsText()
     } else if (dimState = 3) {
@@ -1596,5 +1650,78 @@ ApplyWindowMonitorIcon(hwnd) {
     if (hMinimalMonitorIcon && hwnd) {
         DllCall("SendMessage", "Ptr", hwnd, "UInt", 0x0080, "Ptr", 0, "Ptr", hMinimalMonitorIcon)
         DllCall("SendMessage", "Ptr", hwnd, "UInt", 0x0080, "Ptr", 1, "Ptr", hMinimalMonitorIcon)
+    }
+}
+; 0xBBGGRR <-> 0xRRGGBB
+BgrSwap(c) => ((c & 0xFF) << 16) | (c & 0xFF00) | ((c >> 16) & 0xFF)
+
+; [refresh-track] monitor numbers counted for the pixel refresh reminder (saved in the care state file; default: main monitor)
+RefreshTrackedMonitors(newList := unset) {
+    global CareStateIniPath
+    static list := ""
+    if IsSet(newList) {
+        list := newList
+        text := ""
+        for i in list {
+            text .= (text = "" ? "" : ",") i
+        }
+        try IniWrite(text, CareStateIniPath, "Care", "TrackedMonitors")
+    } else if !IsObject(list) {
+        list := []
+        text := ""
+        try text := IniRead(CareStateIniPath, "Care", "TrackedMonitors", "")
+        for part in StrSplit(text, ",", " ") {
+            if IsInteger(part) {
+                list.Push(Integer(part))
+            }
+        }
+    }
+    count := GetDetectedMonitorCount()
+    out := []
+    for i in list {
+        if (i >= 1 && i <= count) {
+            out.Push(i)
+        }
+    }
+    return out.Length ? out : [MonitorGetPrimary()]
+}
+
+RefreshTrackedLabel() {
+    text := ""
+    for i in RefreshTrackedMonitors() {
+        text .= (text = "" ? "" : ", ") i
+    }
+    return "Tracked monitors: " text "  ▾"
+}
+
+ShowRefreshTrackMenu(btn) {
+    m := Menu()
+    Loop GetDetectedMonitorCount() {
+        label := "Monitor " A_Index " (" GetFriendlyMonitorName(A_Index) ")"
+        m.Add(label, ToggleRefreshTrack.Bind(A_Index, btn))
+        for i in RefreshTrackedMonitors() {
+            if (i = A_Index) {
+                m.Check(label)
+            }
+        }
+    }
+    m.Show()
+}
+
+ToggleRefreshTrack(idx, btn, *) {
+    out := [], had := false
+    for i in RefreshTrackedMonitors() {
+        if (i = idx) {
+            had := true
+        } else {
+            out.Push(i)
+        }
+    }
+    if !had {
+        out.Push(idx)
+    }
+    if out.Length {    ; at least one monitor stays tracked
+        RefreshTrackedMonitors(out)
+        btn.Text := RefreshTrackedLabel()
     }
 }

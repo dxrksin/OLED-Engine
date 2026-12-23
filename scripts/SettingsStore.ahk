@@ -112,20 +112,8 @@ WakeEventAllowed(monIdx, isClick, isMove) {
     mode := GetWakeMode(monIdx)
     return (isClick && (mode & 2)) || (isMove && (mode & 1))
 }
-; [wake-all] One global switch: a Move / Click wake on ANY monitor wakes every dimmed monitor (off by default)
-WakeAllStore() {
-    static v := [false]
-    return v
-}
-GetWakeAllMonitors() {
-    return WakeAllStore()[1]
-}
-SetWakeAllMonitors(on) {
-    WakeAllStore()[1] := !!on
-}
 LoadWakeModes() {
     global IniPath, MAX_MONITORS
-    SetWakeAllMonitors(IniRead(IniPath, "WakeMode", "AllMonitors", "0") = "1")
     Loop MAX_MONITORS {
         v := IniRead(IniPath, "WakeMode", "Mon" A_Index, "3")
         SetWakeMode(A_Index, IsInteger(v) ? Integer(v) : 3)
@@ -133,7 +121,6 @@ LoadWakeModes() {
 }
 SaveWakeModes() {
     global IniPath, MAX_MONITORS
-    IniWrite(GetWakeAllMonitors() ? 1 : 0, IniPath, "WakeMode", "AllMonitors")
     Loop MAX_MONITORS {
         IniWrite(GetWakeMode(A_Index), IniPath, "WakeMode", "Mon" A_Index)
     }

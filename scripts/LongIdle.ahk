@@ -239,19 +239,19 @@ BuildLongIdleCareRows(g, dark, y1, y2) {
 
     ; Show whole hours when the stored minutes divide evenly by 60 (60, 120, ...), otherwise show minutes
     useHours := (LongIdle_Off_Min >= 60 && Mod(LongIdle_Off_Min, 60) = 0)
-    chkLong := g.AddCheckbox("x42 y" y1 " w262 Checked" LongIdle_Off_Enabled, "Turn displays off after long idle")
-    lblLong := g.AddText("x310 y" (y1 + 4) " w36 +0x100", "after")
-    edtLong := g.AddEdit("x350 y" y1 " w56 Number Limit4", useHours ? (LongIdle_Off_Min // 60) : LongIdle_Off_Min)
-    ddlUnit := g.AddDropDownList("x410 y" y1 " w64 Choose" (useHours ? 2 : 1), ["min", "hr"])
+    chkLong := g.AddCheckbox("x42 y" (y1 + 3) " w262 Checked" LongIdle_Off_Enabled, "Turn displays off after long idle")
+    lblLong := g.AddText("x" lay.c2x " y" (y1 + 3) " w36 +0x100", "after")
+    edtLong := g.AddEdit("x" (lay.c2x + 76) " y" y1 " w56 Number Limit4", useHours ? (LongIdle_Off_Min // 60) : LongIdle_Off_Min)
+    ddlUnit := g.AddDropDownList("x" (lay.c2x + 136) " y" y1 " w64 Choose" (useHours ? 2 : 1), ["min", "hr"])
 
-    lblMons := g.AddText("x42 y" (y2 + 4) " w66 +0x100", "Monitors")
-    cellW := Max(40, Min(64, Floor((lay.ir - 112 - 84 - 8) / (monCount + 1))))
-    chkAll := g.AddCheckbox("x112 y" y2 " w" cellW, "All")
+    lblMons := g.AddText("x42 y" y2 " w66 +0x100", "Monitors")
+    cellW := Max(40, Min(64, Floor((lay.ir - 136 - 84 - 8) / (monCount + 1))))
+    chkAll := g.AddCheckbox("x136 y" y2 " w" cellW, "All")
     monChks := []
     priIdx := MonitorGetPrimary()
     Loop monCount {
         mi := A_Index
-        c := g.AddCheckbox("x" (112 + mi * cellW) " y" y2 " w" cellW, mi)
+        c := g.AddCheckbox("x" (136 + mi * cellW) " y" y2 " w" cellW, mi)
         c.Value := pickedSet.Has(mi) ? 1 : 0
         monChks.Push(c)
         RegisterTip(c, "Monitor " mi (mi = priIdx ? " [Main]" : "") " (" GetFriendlyMonitorName(mi) ").`nTick it to include this screen when the displays turn off after a long idle.")

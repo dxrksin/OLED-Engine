@@ -81,7 +81,7 @@ SteamCtrlRefreshDevices(*) {
             }
             info := SteamCtrlDeviceInfo(hDev)
             isValve := !!(info && info.vid = 0x28DE)
-            devices[hDev] := isValve
+            devices[hDev] := isValve ? info.pid : 0
             if isValve {
                 usages[info.page "|" info.usage] := [info.page, info.usage]
             }
@@ -117,7 +117,7 @@ SteamCtrlOnRawInput(wParam, lParam, msg, hwnd) {
     hDev := NumGet(buf, 8, "Ptr")
     if !steamCtrlDevices.Has(hDev) {
         info := SteamCtrlDeviceInfo(hDev)
-        steamCtrlDevices[hDev] := !!(info && info.vid = 0x28DE)
+        steamCtrlDevices[hDev] := (info && info.vid = 0x28DE) ? info.pid : 0
     }
     if !steamCtrlDevices[hDev] {
         return
@@ -134,10 +134,19 @@ SteamCtrlOnRawInput(wParam, lParam, msg, hwnd) {
 }
 
 SteamCtrlAnalyze(hDev, p, len) {
-    global steamCtrlState, steamCtrlLastActiveTick, steamCtrlReports, steamCtrlActives
+    global steamCtrlState, steamCtrlLastActiveTick, steamCtrlReports, steamCtrlActives, steamCtrlDevices
     now := A_TickCount
     key := hDev "|" NumGet(p, 0, "UChar") "|" len
     steamCtrlReports += 1
+    ; [deadzone] Steam Controller (2026) and its puck: the layout is known, so only buttons, triggers and sticks count
+    pid := steamCtrlDevices.Get(hDev, 0)
+    if (pid >= 0x1302 && pid <= 0x1305) {
+        if SteamCtrlTritonInput(hDev, p, len) {
+            steamCtrlLastActiveTick := now
+            steamCtrlActives += 1
+        }
+        return
+    }
     if !steamCtrlState.Has(key) {
         if (steamCtrlState.Count >= 32) {
             steamCtrlState.Clear()
@@ -179,6 +188,30 @@ SteamCtrlAnalyze(hDev, p, len) {
         steamCtrlLastActiveTick := now
         steamCtrlActives += 1
     }
+}
+
+; [deadzone] State report: byte 0 = report id, 1 = counter, 2..5 = buttons / touch bits, 6..9 = triggers, 10..17 = sticks (signed 16 bit).
+; Counts: a button or touch changing, a trigger pulled or a stick pushed past the deadzone. Stick jitter, gyro, battery and
+; wireless status reports are ignored.
+SteamCtrlTritonInput(hDev, p, len) {
+    static STICK_DEADZONE := 12000, TRIGGER_DEADZONE := 5000    ; same size as the XInput check (range 32767)
+    static lastButtons := Map()
+    id := NumGet(p, 0, "UChar")
+    if (len < 18 || (id != 0x42 && id != 0x45 && id != 0x47)) {
+        return false
+    }
+    buttons := NumGet(p, 2, "UInt")
+    changed := lastButtons.Has(hDev) && lastButtons[hDev] != buttons
+    lastButtons[hDev] := buttons
+    if (changed || NumGet(p, 6, "Short") > TRIGGER_DEADZONE || NumGet(p, 8, "Short") > TRIGGER_DEADZONE) {
+        return true
+    }
+    for off in [10, 12, 14, 16] {
+        if (Abs(NumGet(p, off, "Short")) > STICK_DEADZONE) {
+            return true
+        }
+    }
+    return false
 }
 
 ; True once for every new burst of controller input (same "consume" style as the other activity checks).

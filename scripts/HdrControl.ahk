@@ -7,7 +7,7 @@
 ; Functions (15):
 ;   IsAnyExtraDisplayHdrEnabled, GetMonitorHdrInfo, QueryWindowsPrimaryHdrState, SetMonitorHdrState,
 ;   SetWindowsPrimaryHdrState, IsPrimaryDisplayHdrEnabled,
-;   (settings-window SDR | HDR switch) EnsureHdrSwitchEntry, CreateSdrHdrSwitch, BindSdrHdrStatusCtrl,
+;   (settings-window SDR | HDR switch) EnsureHdrSwitchEntry, CreateSdrHdrSwitch, 
 ;   SyncHdrSwitchMaster, UpdateSdrHdrSwitchVisual, SyncLiveHdrIndicators, ToggleMonitorHdrFromSwitch,
 ;   ToggleActiveHdrSdrSwitch, ToggleHdrSdrMode
 ; ==============================================================================
@@ -185,7 +185,7 @@ EnsureHdrSwitchEntry(swCtrl, monIdx := 1, isSupported := false, isHdrOn := false
             supported: !!isSupported,
             enabled: !!isHdrOn,
             masterEnabled: !!isMasterEnabled,
-            statusCtrl: "",
+            hot: 0,
             masterChk: ""
         }
     }
@@ -197,15 +197,9 @@ EnsureHdrSwitchEntry(swCtrl, monIdx := 1, isSupported := false, isHdrOn := false
 CreateSdrHdrSwitch(guiObj, x, y, w, h, monIdx, isSupported, isHdrOn, isMasterEnabled) {
     ctrl := guiObj.AddButton("x" x " y" y " w" w " h" h, "")
     EnsureHdrSwitchEntry(ctrl, monIdx, isSupported, isHdrOn, isMasterEnabled)
+    ctrl.SetFont("s8.5", "Segoe UI")
     ctrl.OnNotify(-12, OnSdrHdrSwitchDraw)
     return ctrl
-}
-
-BindSdrHdrStatusCtrl(swCtrl, statusCtrl) {
-    entry := EnsureHdrSwitchEntry(swCtrl)
-    if IsObject(entry) {
-        entry.statusCtrl := statusCtrl
-    }
 }
 
 ; Greys the SDR | HDR switch out (and makes it unclickable) while that monitor's "Auto dim when idle" is off
@@ -218,9 +212,8 @@ SyncHdrSwitchMaster(swCtrl) {
     if IsObject(entry.masterChk) {
         masterOn := !!entry.masterChk.Value
     }
-    try swCtrl.Enabled := (masterOn && entry.supported)
+    ; [no-flicker] the button is never enabled / disabled for the main toggle: it is only repainted grey, and clicks are ignored
     UpdateSdrHdrSwitchVisual(swCtrl, entry.supported, entry.enabled, masterOn)
-    try swCtrl.Redraw()
 }
 
 UpdateSdrHdrSwitchVisual(swCtrl, isSupported, isHdrOn, isMasterEnabled) {
@@ -232,14 +225,8 @@ UpdateSdrHdrSwitchVisual(swCtrl, isSupported, isHdrOn, isMasterEnabled) {
     entry.supported := !!isSupported
     entry.enabled := !!isHdrOn
     entry.masterEnabled := !!isMasterEnabled
-    if (IsObject(entry.statusCtrl) && entry.supported) {
-        newStatus := "Monitor " entry.monIdx " output is " (entry.enabled ? "HDR" : "SDR")
-        if (entry.statusCtrl.Text != newStatus) {
-            entry.statusCtrl.Text := newStatus
-        }
-    }
     if changed {
-        swCtrl.Redraw()
+        RedrawNoErase(swCtrl)
     }
 }
 
@@ -289,21 +276,29 @@ BackdropCheckMonitorNow(SettingsGui.Hwnd, false)
     }
 }
 
-ToggleMonitorHdrFromSwitch(monIdx, swCtrl, statusCtrl) {
+ToggleMonitorHdrFromSwitch(monIdx, swCtrl) {
     global isTogglingHdr, SettingsGui
     if isTogglingHdr {
         return
     }
     entry := EnsureHdrSwitchEntry(swCtrl)
-    if (!IsObject(entry) || !entry.supported) {
+    if (!IsObject(entry) || !entry.supported || !entry.masterEnabled) {
         return
     }
     isTogglingHdr := true
     try {
         priIdx := MonitorGetPrimary()
         curInfo := GetMonitorHdrInfo(monIdx)
-        nowHdr := SetMonitorHdrState(monIdx, !curInfo.enabled)
-        statusCtrl.Text := "Monitor " monIdx " output is " (nowHdr ? "HDR" : "SDR")
+        ; [anim] slide the thumb to the new side BEFORE Windows switches: the screen blanks while it changes mode,
+        ; which used to hide the whole animation. DllCall Sleep keeps timers from snapping the thumb back mid-slide.
+        entry.enabled := !curInfo.enabled
+        started := A_TickCount
+        while (A_TickCount - started < 340) {
+            DllCall("RedrawWindow", "Ptr", swCtrl.Hwnd, "Ptr", 0, "Ptr", 0, "UInt", 0x0101)
+            DllCall("Sleep", "UInt", 15)
+        }
+        SetMonitorHdrState(monIdx, !curInfo.enabled)
+        entry.enabled := GetMonitorHdrInfo(monIdx).enabled    ; if Windows refused, the thumb slides back
         if (monIdx = priIdx) {
             SetupTrayMenu()
         }
@@ -313,6 +308,7 @@ ToggleMonitorHdrFromSwitch(monIdx, swCtrl, statusCtrl) {
         }
     } finally {
         isTogglingHdr := false
+        try swCtrl.Redraw()
     }
 }
 

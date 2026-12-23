@@ -357,128 +357,121 @@ BuildPrimaryMonitorTab(g, tabs, lay, priIdx, priHdrInfo, liveHdr) {
     tipCompGameSec := "Idle delay (in seconds) before dimming or blacking out while a game in your Competitive Games list is running."
     tipPausedSec   := "Idle delay (in seconds) before dimming or blacking out when a video player (MPC-HC, Stremio, VLC, mpv, etc.) is paused. Fullscreen/maximized browser videos (such as YouTube) on Monitor 1 do not dim while playing, and windowed videos are detected through the display-on request Windows exposes."
     tipDimLevel    := "Controls screen darkness when idle: 0% turns dimming off, while 100% is pure black (#000000) pixel-off blackout."
-    tipBlackoutChk := "Quick toggle that sets Dim Level to 100% pure black (#000000) blackout when checked."
     tipFadeSpeed   := "Controls how smoothly the screen fades in and out (in milliseconds). Set to 0 ms for an instant switch."
 
     tabs.UseTab(1)
 
-            chkPriAuto := g.AddCheckbox("x" lay.bx " y46 w" (lay.bw - 8 - 296) " Checked" Primary_Auto_Enabled, "Auto dim when idle   (off = manual only)")
+            chkPriAuto := g.AddCheckbox("x" lay.bx " y43 h26 w" (lay.bw - 180) " Checked" Primary_Auto_Enabled, "Auto dim when idle")
     StyleControlTheme(chkPriAuto, UI_Dark_Mode)
     chkPriAuto.SetFont("s9.5 bold " (UI_Dark_Mode ? "cFFFFFF" : "c000000"), "Segoe UI")
+    MakeMasterSwitch(chkPriAuto, "Manual only", , lay.bw)
     RegisterTip(chkPriAuto, "Master toggle for automatic idle dimming on Monitor 1. When OFF, only manual dim / blackout (hotkey or tray) works and the Dim Level below still applies to it.")
     ddlPriWake := AddWakeDropdown(g, lay, UI_Dark_Mode, MonitorGetPrimary(), "Monitor 1")
-    chkPriWakeAll := AddWakeAllCheckbox(g, lay, UI_Dark_Mode, true)
 
-    boxHdrMode := AddSectionBox(g, lay.bx, 72, lay.bw, 84, "HDR && Display Mode", UI_Dark_Mode)
+    boxHdrMode := AddSectionBox(g, lay.bx, 72, lay.bw, 56, "HDR && Display Mode", UI_Dark_Mode)
     chkHdrSdr := g.AddCheckbox("x" lay.ix " y94 w" lay.colW " Checked" (priHdrInfo.supported && OLED_HDR_SDR_Mode_Enabled), "Separate HDR/SDR profiles")
     StyleControlTheme(chkHdrSdr, UI_Dark_Mode)
     RegisterTip(chkHdrSdr, priHdrInfo.supported ? "Uses separate idle delays and dim levels depending on whether Windows HDR is currently ON or OFF." : "Monitor 1 does not support HDR.")
 
-    chkCompSdr := g.AddCheckbox("x" lay.c2x " y94 w" lay.colW " Checked" (priHdrInfo.supported && Comp_Game_Auto_SDR_Enabled), "Auto-SDR in competitive games")
-    StyleControlTheme(chkCompSdr, UI_Dark_Mode)
-    RegisterTip(chkCompSdr, priHdrInfo.supported ? "Automatically switches Monitor 1 from HDR to SDR when a game from your Competitive Games list launches." : "Monitor 1 does not support HDR.")
 
-    swPriHdr := CreateSdrHdrSwitch(g, lay.ix, 122, 98, 24, priIdx, priHdrInfo.supported, liveHdr, true)
+    swPriHdr := CreateSdrHdrSwitch(g, lay.c2x + 96, 91, 128, 24, priIdx, priHdrInfo.supported, liveHdr, true)
     EnsureHdrSwitchEntry(swPriHdr).masterChk := chkPriAuto
     RegisterTip(swPriHdr, priHdrInfo.supported ? "Click to toggle between SDR and HDR for Monitor 1." : "Monitor 1 does not support HDR.")
 
-    txtHdrStatus := g.AddText("x" (lay.ix + 106) " y126 w" (lay.iw - 106) " +0x100", priHdrInfo.supported ? ("Monitor 1 output is " (liveHdr ? "HDR" : "SDR")) : "Monitor 1 does not support HDR")
-    StyleControlTheme(txtHdrStatus, UI_Dark_Mode, true)
-    RegisterTip(txtHdrStatus, "Shows whether Monitor 1 supports HDR and is currently outputting an HDR or SDR signal.")
-
-    BindSdrHdrStatusCtrl(swPriHdr, txtHdrStatus)
+    txtHdrStatus := g.AddText("x" lay.c2x " y95 w90 +0x100", "Windows HDR")
+    StyleControlTheme(txtHdrStatus, UI_Dark_Mode)
+    RegisterTip(txtHdrStatus, priHdrInfo.supported ? "The HDR mode Windows is using on Monitor 1 right now." : "Monitor 1 does not support HDR.")
 
     if priHdrInfo.supported {
-        swPriHdr.OnEvent("Click", (*) => ToggleMonitorHdrFromSwitch(priIdx, swPriHdr, txtHdrStatus))
+        swPriHdr.OnEvent("Click", (*) => ToggleMonitorHdrFromSwitch(priIdx, swPriHdr))
     } else {
         chkHdrSdr.Enabled := false
-        chkCompSdr.Enabled := false
         txtHdrStatus.Enabled := false
     }
 
     priSepInitial := priHdrInfo.supported && OLED_HDR_SDR_Mode_Enabled
-    boxTimers := AddSectionBox(g, lay.bx, 164, lay.bw, 92, priSepInitial ? "SDR Idle Delay  (0 = Disabled)" : "Idle Delay  (0 = Disabled)", UI_Dark_Mode)
-    t1 := g.AddText("x" lay.ix " y188 w" lay.lblW " +0x100", "Desktop (s)")
-    edtSdrDesk := g.AddEdit("x" lay.e1 " y185 w" lay.edW " Number")
+    boxTimers := AddSectionBox(g, lay.bx, 136, lay.bw, 92, priSepInitial ? "SDR Idle Delay  (0 = Disabled)" : "Idle Delay  (0 = Disabled)", UI_Dark_Mode)
+    t1 := g.AddText("x" lay.ix " y160 w" lay.lblW " +0x100", "Desktop (s)")
+    edtSdrDesk := g.AddEdit("x" lay.e1 " y157 w" lay.edW " Number")
     udSdrDesk := g.AddUpDown("+0x80 Range0-3600", Primary_SDR_Desktop_Sec)
     RegisterTip(t1, tipDesktopSec " Set to 0 to disable.")
     RegisterTip(edtSdrDesk, tipDesktopSec " Set to 0 to disable.")
 
-    t2 := g.AddText("x" lay.c2x " y188 w" lay.lblW " +0x100", "Standard Game (s)")
-    edtSdrNorm := g.AddEdit("x" lay.e2 " y185 w" lay.edW " Number")
+    t2 := g.AddText("x" lay.c2x " y160 w" lay.lblW " +0x100", "Standard Game (s)")
+    edtSdrNorm := g.AddEdit("x" (lay.ir - lay.edW) " y157 w" lay.edW " Number")
     udSdrNorm := g.AddUpDown("+0x80 Range0-3600", Primary_SDR_Normal_Sec)
     RegisterTip(t2, tipNormGameSec " Set to 0 to disable.")
     RegisterTip(edtSdrNorm, tipNormGameSec " Set to 0 to disable.")
 
-    t3 := g.AddText("x" lay.ix " y218 w" lay.lblW " +0x100", "Competitive Game (s)")
-    edtSdrComp := g.AddEdit("x" lay.e1 " y215 w" lay.edW " Number")
+    t3 := g.AddText("x" lay.ix " y190 w" lay.lblW " +0x100", "Competitive Game (s)")
+    edtSdrComp := g.AddEdit("x" lay.e1 " y187 w" lay.edW " Number")
     udSdrComp := g.AddUpDown("+0x80 Range0-3600", Primary_SDR_Comp_Sec)
     RegisterTip(t3, tipCompGameSec " Set to 0 to disable.")
     RegisterTip(edtSdrComp, tipCompGameSec " Set to 0 to disable.")
 
-    t4 := g.AddText("x" lay.c2x " y218 w" lay.lblW " +0x100", "Paused Video (s)")
-    edtSdrPause := g.AddEdit("x" lay.e2 " y215 w" lay.edW " Number")
+    t4 := g.AddText("x" lay.c2x " y190 w" lay.lblW " +0x100", "Paused Video (s)")
+    edtSdrPause := g.AddEdit("x" (lay.ir - lay.edW) " y187 w" lay.edW " Number")
     udSdrPause := g.AddUpDown("+0x80 Range0-3600", Primary_SDR_Paused_Sec)
     RegisterTip(t4, tipPausedSec " Set to 0 to disable.")
     RegisterTip(edtSdrPause, tipPausedSec " Set to 0 to disable.")
 
-    boxHdr := AddSectionBox(g, lay.bx, 264, lay.bw, 92, "HDR Idle Delay  (0 = Disabled)", UI_Dark_Mode)
-    t5 := g.AddText("x" lay.ix " y288 w" lay.lblW " +0x100", "Desktop (s)")
-    edtHdrDesk := g.AddEdit("x" lay.e1 " y285 w" lay.edW " Number")
+    boxHdr := AddSectionBox(g, lay.bx, 236, lay.bw, 92, "HDR Idle Delay  (0 = Disabled)", UI_Dark_Mode)
+    t5 := g.AddText("x" lay.ix " y260 w" lay.lblW " +0x100", "Desktop (s)")
+    edtHdrDesk := g.AddEdit("x" lay.e1 " y257 w" lay.edW " Number")
     udHdrDesk := g.AddUpDown("+0x80 Range0-3600", Primary_HDR_Desktop_Sec)
     RegisterTip(t5, tipDesktopSec " Set to 0 to disable.")
     RegisterTip(edtHdrDesk, tipDesktopSec " Set to 0 to disable.")
 
-    t6 := g.AddText("x" lay.c2x " y288 w" lay.lblW " +0x100", "Standard Game (s)")
-    edtHdrNorm := g.AddEdit("x" lay.e2 " y285 w" lay.edW " Number")
+    t6 := g.AddText("x" lay.c2x " y260 w" lay.lblW " +0x100", "Standard Game (s)")
+    edtHdrNorm := g.AddEdit("x" (lay.ir - lay.edW) " y257 w" lay.edW " Number")
     udHdrNorm := g.AddUpDown("+0x80 Range0-3600", Primary_HDR_Normal_Sec)
     RegisterTip(t6, tipNormGameSec " Set to 0 to disable.")
     RegisterTip(edtHdrNorm, tipNormGameSec " Set to 0 to disable.")
 
-    t7 := g.AddText("x" lay.ix " y318 w" lay.lblW " +0x100", "Competitive Game (s)")
-    edtHdrComp := g.AddEdit("x" lay.e1 " y315 w" lay.edW " Number")
+    t7 := g.AddText("x" lay.ix " y290 w" lay.lblW " +0x100", "Competitive Game (s)")
+    edtHdrComp := g.AddEdit("x" lay.e1 " y287 w" lay.edW " Number")
     udHdrComp := g.AddUpDown("+0x80 Range0-3600", Primary_HDR_Comp_Sec)
     RegisterTip(t7, tipCompGameSec " Set to 0 to disable.")
     RegisterTip(edtHdrComp, tipCompGameSec " Set to 0 to disable.")
 
-    t8 := g.AddText("x" lay.c2x " y318 w" lay.lblW " +0x100", "Paused Video (s)")
-    edtHdrPause := g.AddEdit("x" lay.e2 " y315 w" lay.edW " Number")
+    t8 := g.AddText("x" lay.c2x " y290 w" lay.lblW " +0x100", "Paused Video (s)")
+    edtHdrPause := g.AddEdit("x" (lay.ir - lay.edW) " y287 w" lay.edW " Number")
     udHdrPause := g.AddUpDown("+0x80 Range0-3600", Primary_HDR_Paused_Sec)
     RegisterTip(t8, tipPausedSec " Set to 0 to disable.")
     RegisterTip(edtHdrPause, tipPausedSec " Set to 0 to disable.")
 
-    boxDim := AddSectionBox(g, lay.bx, 364, lay.bw, 166, "Dim Level && Fade Speed  (0% = Disabled)", UI_Dark_Mode)
-    priDiv1 := g.AddText("x" lay.ix " y446 w" lay.iw " h2 0x10")      ; divider: dim levels | fade speed
-    priDiv2 := g.AddText("x" lay.ix " y480 w" lay.iw " h2 0x10")      ; divider: settings | action buttons
-    t9 := g.AddText("x" lay.ix " y390 w" lay.dLblW " +0x100", priSepInitial ? "SDR Dim Level" : "Dim Level")
-    sldPriDark := g.AddSlider("x" lay.dSldX " y388 w" lay.dSldW " NoTicks ToolTip +AltSubmit Range0-100", Primary_Dim_Percent)
-    txtPriDark := g.AddText("x" lay.dPctX " y390 w44 +0x100", Primary_Dim_Percent "%")
-    chkPriSdrBlk := g.AddCheckbox("x" lay.dChkX " y389 w" lay.dChkW " Checked" (Primary_Dim_Percent = 100), "Blackout")
+    boxDim := AddSectionBox(g, lay.bx, 336, lay.bw, 166, "Dim Level && Fade Speed  (0% = Disabled)", UI_Dark_Mode)
+    priDiv1 := g.AddText("x" lay.ix " y418 w" lay.iw " h2 0x10")      ; divider: dim levels | fade speed
+    priDiv2 := g.AddText("x" lay.ix " y452 w" lay.iw " h2 0x10")      ; divider: settings | action buttons
+    t9 := g.AddText("x" lay.ix " y362 w" lay.dLblW " +0x100", priSepInitial ? "SDR Dim Level" : "Dim Level")
+    sldPriDark := g.AddSlider("x" lay.dSldX " y360 w" lay.dSldW " NoTicks ToolTip +AltSubmit Range0-100", Primary_Dim_Percent)
+    txtPriDark := g.AddText("x" lay.dPctX " y362 w44 +0x100", Primary_Dim_Percent "%")
+    txtPriSdrBlk := g.AddText("x" lay.dChkX " y362 w" lay.dChkW " +0x100", "Blackout")
+    txtPriSdrBlk.SetFont("s8 italic", "Segoe UI")
     RegisterTip(t9, tipDimLevel)
     RegisterTip(sldPriDark, tipDimLevel)
-    RegisterTip(chkPriSdrBlk, tipBlackoutChk)
 
-    t10 := g.AddText("x" lay.ix " y422 w" lay.dLblW " +0x100", "HDR Dim Level")
-    sldPriHdrDark := g.AddSlider("x" lay.dSldX " y420 w" lay.dSldW " NoTicks ToolTip +AltSubmit Range0-100", Primary_HDR_Dim_Percent)
-    txtPriHdrDark := g.AddText("x" lay.dPctX " y422 w44 +0x100", Primary_HDR_Dim_Percent "%")
-    chkPriHdrBlk := g.AddCheckbox("x" lay.dChkX " y421 w" lay.dChkW " Checked" (Primary_HDR_Dim_Percent = 100), "Blackout")
+    t10 := g.AddText("x" lay.ix " y394 w" lay.dLblW " +0x100", "HDR Dim Level")
+    sldPriHdrDark := g.AddSlider("x" lay.dSldX " y392 w" lay.dSldW " NoTicks ToolTip +AltSubmit Range0-100", Primary_HDR_Dim_Percent)
+    txtPriHdrDark := g.AddText("x" lay.dPctX " y394 w44 +0x100", Primary_HDR_Dim_Percent "%")
+    txtPriHdrBlk := g.AddText("x" lay.dChkX " y394 w" lay.dChkW " +0x100", "Blackout")
+    txtPriHdrBlk.SetFont("s8 italic", "Segoe UI")
     RegisterTip(t10, tipDimLevel)
     RegisterTip(sldPriHdrDark, tipDimLevel)
-    RegisterTip(chkPriHdrBlk, tipBlackoutChk)
 
-    t11 := g.AddText("x" lay.ix " y454 w" lay.dLblW " +0x100", "Fade Speed")
-    sldPriFade := g.AddSlider("x" lay.dSldX " y452 w" lay.dSldW " NoTicks ToolTip +AltSubmit Range0-2000", Primary_Fade_Ms)
-    txtPriFade := g.AddText("x" lay.dPctX " y454 w52 +0x100", Primary_Fade_Ms " ms")
+    t11 := g.AddText("x" lay.ix " y426 w" lay.dLblW " +0x100", "Fade Speed")
+    sldPriFade := g.AddSlider("x" lay.dSldX " y424 w" lay.dSldW " NoTicks ToolTip +AltSubmit Range0-2000", Primary_Fade_Ms)
+    txtPriFade := g.AddText("x" lay.dPctX " y426 w52 +0x100", Primary_Fade_Ms " ms")
     RegisterTip(t11, tipFadeSpeed)
     RegisterTip(sldPriFade, tipFadeSpeed)
-    chkPriGentle := g.AddCheckbox("x" (lay.dChkX + 2) " y453 w" (lay.dChkW + 8) " Checked" GetGentleDim(priIdx), "Gentle dim")
+    chkPriGentle := g.AddCheckbox("x" lay.dChkX " y425 w" (lay.dChkW + 8) " Checked" GetGentleDim(priIdx), "Gentle")
     RegisterTip(chkPriGentle, GentleTip("Monitor 1"))
 
-    btnTestPri := g.AddButton("x" lay.ix " y490 w132 h26", "Test Dim (3s)")
+    btnTestPri := g.AddButton("x" lay.ix " y462 w132 h26", "Test Dim (3s)")
     RegisterTip(btnTestPri, "Previews Monitor 1's current Dim Level and Fade Speed for 3 seconds.")
     btnTestPri.OnEvent("Click", (*) => PreviewPrimaryDim(sldPriDark.Value, sldPriHdrDark.Value, sldPriFade.Value, QueryWindowsPrimaryHdrState(), priHdrInfo.supported && !!chkHdrSdr.Value))
 
-    btnResetPri := g.AddButton("x" (lay.ir - lay.rstW) " y490 w" lay.rstW " h26", "Reset Defaults")
+    btnResetPri := g.AddButton("x" (lay.ir - lay.rstW) " y462 w" lay.rstW " h26", "Reset Defaults")
     RegisterTip(btnResetPri, "Restores Monitor 1 delays, dim levels, fade speed, and HDR options to their default values.")
     AddLiveStatusBox(g, UI_Dark_Mode, priIdx, true, 1)
 
@@ -487,48 +480,33 @@ BuildPrimaryMonitorTab(g, tabs, lay, priIdx, priHdrInfo, liveHdr) {
 
     sldPriDark.OnEvent("Change", (*) => (
         txtPriDark.Text := sldPriDark.Value "%",
-        chkPriSdrBlk.Value := (sldPriDark.Value = 100) ? 1 : 0,
+        FadeHint(txtPriSdrBlk, sldPriDark.Value = 100),
         (sldPriDark.Value < 100) ? (prevPriSdrVal := sldPriDark.Value) : 0,
-        SliderRedrawNoErase(sldPriDark),
-        MarkSettingsDirty()
-    ))
-    chkPriSdrBlk.OnEvent("Click", (*) => (
-        newVal := chkPriSdrBlk.Value ? 100 : prevPriSdrVal,
-        sldPriDark.Value := newVal,
-        txtPriDark.Text := newVal "%",
         SliderRedrawNoErase(sldPriDark),
         MarkSettingsDirty()
     ))
 
     sldPriHdrDark.OnEvent("Change", (*) => (
         txtPriHdrDark.Text := sldPriHdrDark.Value "%",
-        chkPriHdrBlk.Value := (sldPriHdrDark.Value = 100) ? 1 : 0,
+        FadeHint(txtPriHdrBlk, sldPriHdrDark.Value = 100),
         (sldPriHdrDark.Value < 100) ? (prevPriHdrVal := sldPriHdrDark.Value) : 0,
-        SliderRedrawNoErase(sldPriHdrDark),
-        MarkSettingsDirty()
-    ))
-    chkPriHdrBlk.OnEvent("Click", (*) => (
-        newVal := chkPriHdrBlk.Value ? 100 : prevPriHdrVal,
-        sldPriHdrDark.Value := newVal,
-        txtPriHdrDark.Text := newVal "%",
         SliderRedrawNoErase(sldPriHdrDark),
         MarkSettingsDirty()
     ))
     sldPriFade.OnEvent("Change", (*) => (txtPriFade.Text := sldPriFade.Value " ms", SliderRedrawNoErase(sldPriFade), MarkSettingsDirty()))
 
-    hdrOnlyCtrls := [boxHdr, t5, edtHdrDesk, udHdrDesk, t6, edtHdrNorm, udHdrNorm, t7, edtHdrComp, udHdrComp, t8, edtHdrPause, udHdrPause, t10, sldPriHdrDark, txtPriHdrDark, chkPriHdrBlk, priDiv1]
+    hdrOnlyCtrls := [boxHdr, t5, edtHdrDesk, udHdrDesk, t6, edtHdrNorm, udHdrNorm, t7, edtHdrComp, udHdrComp, t8, edtHdrPause, udHdrPause, t10, sldPriHdrDark, txtPriHdrDark, txtPriHdrBlk, priDiv1]
     allMainCtrls := [
         boxHdrMode, btnResetPri, boxTimers,
         t1, edtSdrDesk, udSdrDesk, t2, edtSdrNorm, udSdrNorm,
         t3, edtSdrComp, udSdrComp, t4, edtSdrPause, udSdrPause,
         boxHdr, t5, edtHdrDesk, udHdrDesk, t6, edtHdrNorm, udHdrNorm,
         t7, edtHdrComp, udHdrComp, t8, edtHdrPause, udHdrPause, boxDim,
-        t9, sldPriDark, txtPriDark, chkPriSdrBlk, t10, sldPriHdrDark, txtPriHdrDark, chkPriHdrBlk,
+        t9, sldPriDark, txtPriDark, txtPriSdrBlk, t10, sldPriHdrDark, txtPriHdrDark, txtPriHdrBlk,
         t11, sldPriFade, txtPriFade, btnTestPri, chkPriGentle
     ]
     if priHdrInfo.supported {
         allMainCtrls.Push(chkHdrSdr)
-        allMainCtrls.Push(chkCompSdr)
         allMainCtrls.Push(swPriHdr)
         allMainCtrls.Push(txtHdrStatus)
     }
@@ -543,7 +521,7 @@ BuildPrimaryMonitorTab(g, tabs, lay, priIdx, priHdrInfo, liveHdr) {
 
     for c in allMainCtrls {
         if !HdrSwitchMap.Has(c.Hwnd) {
-            StyleControlTheme(c, UI_Dark_Mode, (c = txtHdrStatus))
+            StyleControlTheme(c, UI_Dark_Mode)
         }
         if (c.Type = "Edit") {
             c.OnEvent("Change", MarkSettingsDirty)
@@ -551,6 +529,11 @@ BuildPrimaryMonitorTab(g, tabs, lay, priIdx, priHdrInfo, liveHdr) {
             c.OnEvent("Click", MarkSettingsDirty)
         }
     }
+    for c in [txtPriSdrBlk, txtPriHdrBlk] {
+        StyleControlTheme(c, UI_Dark_Mode, true)    ; muted
+    }
+    FadeHint(txtPriSdrBlk, Primary_Dim_Percent = 100, false)
+    FadeHint(txtPriHdrBlk, Primary_HDR_Dim_Percent = 100, false)
 
     ApplyProfileLayout(*) {
         ox := 0, oy := 0
@@ -568,36 +551,36 @@ BuildPrimaryMonitorTab(g, tabs, lay, priIdx, priHdrInfo, liveHdr) {
         }
         rstX := lay.ir - lay.rstW
         if sep {
-            boxDim.Move(lay.bx + ox, 364 + oy, lay.bw, 166)
-            t9.Move(lay.ix + ox, 390 + oy)
-            sldPriDark.Move(lay.dSldX + ox, 388 + oy, lay.dSldW, 24)
-            txtPriDark.Move(lay.dPctX + ox, 390 + oy)
-            chkPriSdrBlk.Move(lay.dChkX + ox, 389 + oy)
-            t10.Move(lay.ix + ox, 422 + oy)
-            sldPriHdrDark.Move(lay.dSldX + ox, 420 + oy, lay.dSldW, 24)
-            txtPriHdrDark.Move(lay.dPctX + ox, 422 + oy)
-            chkPriHdrBlk.Move(lay.dChkX + ox, 421 + oy)
-            priDiv1.Move(lay.ix + ox, 446 + oy)
-            t11.Move(lay.ix + ox, 454 + oy)
-            sldPriFade.Move(lay.dSldX + ox, 452 + oy, lay.dSldW, 24)
-            txtPriFade.Move(lay.dPctX + ox, 454 + oy)
-            chkPriGentle.Move(lay.dChkX + 2 + ox, 453 + oy)
-            priDiv2.Move(lay.ix + ox, 480 + oy)
-            btnTestPri.Move(lay.ix + ox, 490 + oy)
-            btnResetPri.Move(rstX + ox, 490 + oy)
+            boxDim.Move(lay.bx + ox, 336 + oy, lay.bw, 166)
+            t9.Move(lay.ix + ox, 362 + oy)
+            sldPriDark.Move(lay.dSldX + ox, 360 + oy, lay.dSldW, 24)
+            txtPriDark.Move(lay.dPctX + ox, 362 + oy)
+            txtPriSdrBlk.Move(lay.dChkX + ox, 362 + oy)
+            t10.Move(lay.ix + ox, 394 + oy)
+            sldPriHdrDark.Move(lay.dSldX + ox, 392 + oy, lay.dSldW, 24)
+            txtPriHdrDark.Move(lay.dPctX + ox, 394 + oy)
+            txtPriHdrBlk.Move(lay.dChkX + ox, 394 + oy)
+            priDiv1.Move(lay.ix + ox, 418 + oy)
+            t11.Move(lay.ix + ox, 426 + oy)
+            sldPriFade.Move(lay.dSldX + ox, 424 + oy, lay.dSldW, 24)
+            txtPriFade.Move(lay.dPctX + ox, 426 + oy)
+            chkPriGentle.Move(lay.dChkX + ox, 425 + oy)
+            priDiv2.Move(lay.ix + ox, 452 + oy)
+            btnTestPri.Move(lay.ix + ox, 462 + oy)
+            btnResetPri.Move(rstX + ox, 462 + oy)
         } else {
-            boxDim.Move(lay.bx + ox, 264 + oy, lay.bw, 134)
-            t9.Move(lay.ix + ox, 290 + oy)
-            sldPriDark.Move(lay.dSldX + ox, 288 + oy, lay.dSldW, 24)
-            txtPriDark.Move(lay.dPctX + ox, 290 + oy)
-            chkPriSdrBlk.Move(lay.dChkX + ox, 289 + oy)
-            t11.Move(lay.ix + ox, 322 + oy)
-            sldPriFade.Move(lay.dSldX + ox, 320 + oy, lay.dSldW, 24)
-            txtPriFade.Move(lay.dPctX + ox, 322 + oy)
-            chkPriGentle.Move(lay.dChkX + 2 + ox, 321 + oy)
-            priDiv2.Move(lay.ix + ox, 348 + oy)
-            btnTestPri.Move(lay.ix + ox, 358 + oy)
-            btnResetPri.Move(rstX + ox, 358 + oy)
+            boxDim.Move(lay.bx + ox, 236 + oy, lay.bw, 134)
+            t9.Move(lay.ix + ox, 262 + oy)
+            sldPriDark.Move(lay.dSldX + ox, 260 + oy, lay.dSldW, 24)
+            txtPriDark.Move(lay.dPctX + ox, 262 + oy)
+            txtPriSdrBlk.Move(lay.dChkX + ox, 262 + oy)
+            t11.Move(lay.ix + ox, 294 + oy)
+            sldPriFade.Move(lay.dSldX + ox, 292 + oy, lay.dSldW, 24)
+            txtPriFade.Move(lay.dPctX + ox, 294 + oy)
+            chkPriGentle.Move(lay.dChkX + ox, 293 + oy)
+            priDiv2.Move(lay.ix + ox, 320 + oy)
+            btnTestPri.Move(lay.ix + ox, 330 + oy)
+            btnResetPri.Move(rstX + ox, 330 + oy)
         }
         DllCall("SendMessage", "Ptr", g.Hwnd, "UInt", 0x000B, "Ptr", 1, "Ptr", 0)
         DllCall("RedrawWindow", "Ptr", g.Hwnd, "Ptr", 0, "Ptr", 0, "UInt", 0x0485)
@@ -607,7 +590,6 @@ BuildPrimaryMonitorTab(g, tabs, lay, priIdx, priHdrInfo, liveHdr) {
     btnResetPri.OnEvent("Click", (*) => ( chkPriAuto.Value := 1,
         ddlPriWake.Value := 3,
         chkHdrSdr.Value := priHdrInfo.supported ? 1 : 0,
-        chkCompSdr.Value := 0,
         udSdrDesk.Value := 23,
         udSdrNorm.Value := 35,
         udSdrComp.Value := 45,
@@ -618,15 +600,13 @@ BuildPrimaryMonitorTab(g, tabs, lay, priIdx, priHdrInfo, liveHdr) {
         udHdrPause.Value := 10,
         sldPriDark.Value := 100,
         txtPriDark.Text := "100%",
-        chkPriSdrBlk.Value := 1,
+        FadeHint(txtPriSdrBlk, true),
         sldPriHdrDark.Value := 100,
         txtPriHdrDark.Text := "100%",
-        chkPriHdrBlk.Value := 1,
+        FadeHint(txtPriHdrBlk, true),
         sldPriFade.Value := 350,
         txtPriFade.Text := "350 ms",
         chkPriGentle.Value := 0,
-        chkPriWakeAll.Value := 0,
-        SyncWakeAllChecks(chkPriWakeAll),
         SetControlsEnabled(allMainCtrls, true),
         ApplyProfileLayout(),
         swEntry := EnsureHdrSwitchEntry(swPriHdr, priIdx, priHdrInfo.supported, liveHdr, true),
@@ -650,11 +630,9 @@ BuildPrimaryMonitorTab(g, tabs, lay, priIdx, priHdrInfo, liveHdr) {
 
     return {chkPriAuto: chkPriAuto
         , ddlPriWake: ddlPriWake
-        , chkPriWakeAll: chkPriWakeAll
         , chkPriGentle: chkPriGentle
         , hdrSupported: priHdrInfo.supported
         , chkHdrSdr: chkHdrSdr
-        , chkCompSdr: chkCompSdr
         , sldPriDark: sldPriDark
         , sldPriHdrDark: sldPriHdrDark
         , sldPriFade: sldPriFade
@@ -790,12 +768,12 @@ GetLiveStatusPartsFull(monIdx, isPrimary) {
     } else if (streamAwake && !monManual) {
         state := "Never dim: live stream"
     } else if isPrimary {
-        state := isManualBlackoutOn ? "Blackout (manual)" : (isManualPrimaryDimOn ? "Dimmed (manual)" : (isAutoPrimaryDimmed ? "Dimmed (idle)" : (primaryPreDimAlpha > 0 ? "Gentle dim" : "Active")))
+        state := isManualBlackoutOn ? "Blackout (manual)" : (isManualPrimaryDimOn ? "Dimmed (manual)" : (isAutoPrimaryDimmed ? "Dimmed (idle)" : (primaryPreDimAlpha > 0 ? "Gentle" : "Active")))
     } else {
-        state := (isManualExtraDimOn || manualExtraMonSet.Has(monIdx)) ? "Dimmed (manual)" : (extraMonDimmedSet.Has(monIdx) ? "Dimmed (idle)" : (extraMonPreDimSet.Has(monIdx) ? "Gentle dim" : "Active"))
+        state := (isManualExtraDimOn || manualExtraMonSet.Has(monIdx)) ? "Dimmed (manual)" : (extraMonDimmedSet.Has(monIdx) ? "Dimmed (idle)" : (extraMonPreDimSet.Has(monIdx) ? "Gentle" : "Active"))
     }
     ; [glide-smooth] only says WHETHER a countdown applies; the countdown itself is worked out fresh on every call by LiveCountdownParts
-    cdOk := ((state = "Active" || state = "Gentle dim") && autoOn && alpha > 0 && ctx != "movie_playing" && !streamAwake && sec > 0)
+    cdOk := ((state = "Active" || state = "Gentle") && autoOn && alpha > 0 && ctx != "movie_playing" && !streamAwake && sec > 0)
     return { now: nowTxt, after: delayTxt, state: state, cdOk: cdOk, sec: sec, icon: iconPath }
 }
 
@@ -898,7 +876,7 @@ StepLiveFade() {
 AddLiveStatusBox(g, darkMode, monIdx, isPrimary, tabIdx) {
     global SettingsLayout, LiveStatusRefs, LiveMutedMap, ThemeAccentRgb
     lay := SettingsLayout
-    box := AddSectionBox(g, lay.bx, 538, lay.bw, 90, "Live Status", darkMode)
+    box := AddSectionBox(g, lay.bx, 510, lay.bw, 90, "Live Status", darkMode)
     RegisterGroupTitleTip(box, 110, "What OLED Engine is doing for this monitor right now, refreshed every second.`n`n"
         . "Now: the activity it detects (Desktop, Video playing / paused, Game, Competitive game), with the app and its icon. While Settings is open it looks at the app behind this window.`n"
         . "Dims after: the idle time that applies to that activity (or why it never dims).`n"
@@ -913,14 +891,14 @@ AddLiveStatusBox(g, darkMode, monIdx, isPrimary, tabIdx) {
     lvx    := lay.ix + lblW           ; left column: value x
     lvW    := leftW - lblW - 12
     rvW    := lay.ir - rvx
-    lblNow   := g.AddText("x" lay.ix " y562 w" (lblW - 4) " +0x100", "Now")
-    lblState := g.AddText("x" lay.ix " y586 w" (lblW - 4) " +0x100", "State")
-    lblAfter := g.AddText("x" rx " y562 w68 +0x100", "Dims after")
-    lblIn    := g.AddText("x" rx " y586 w68 +0x100 Hidden", "Dims in")
-    t1 := g.AddText("x" lvx " y562 w" lvW " +0x100 +0x4000", "")     ; Now (+0x4000 = trim with ... instead of overflowing)
-    t2 := g.AddText("x" lvx " y586 w" lvW " +0x100 +0x4000", "")     ; State
-    t4 := g.AddText("x" rvx " y562 w" rvW " +0x100 +0x4000", "")     ; Dims after
-    t3 := g.AddText("x" rvx " y586 w80 +0x100 Hidden", "")           ; Dims in (own control so the seconds can turn red at 3 s or less)
+    lblNow   := g.AddText("x" lay.ix " y534 w" (lblW - 4) " +0x100", "Now")
+    lblState := g.AddText("x" lay.ix " y558 w" (lblW - 4) " +0x100", "State")
+    lblAfter := g.AddText("x" rx " y534 w68 +0x100", "Dims after")
+    lblIn    := g.AddText("x" rx " y558 w68 +0x100 Hidden", "Dims in")
+    t1 := g.AddText("x" lvx " y534 w" lvW " +0x100 +0x4000", "")     ; Now (+0x4000 = trim with ... instead of overflowing)
+    t2 := g.AddText("x" lvx " y558 w" lvW " +0x100 +0x4000", "")     ; State
+    t4 := g.AddText("x" rvx " y534 w" rvW " +0x100 +0x4000", "")     ; Dims after
+    t3 := g.AddText("x" rvx " y558 w80 +0x100 Hidden", "")           ; Dims in (own control so the seconds can turn red at 3 s or less)
     for c in [lblNow, lblState, lblAfter, lblIn, t1, t2, t3, t4] {
         StyleControlTheme(c, darkMode)
     }
@@ -928,9 +906,9 @@ AddLiveStatusBox(g, darkMode, monIdx, isPrimary, tabIdx) {
         LiveMutedMap[c.Hwnd] := true    ; painted in the muted theme colour by OnCtlColor
     }
     ; [live-icon] small app icon in front of the Now text (SS_ICON static; the icon itself is set with STM_SETIMAGE)
-    pic := g.AddText("x" lvx " y563 w16 h16 +0x3 Hidden", "")
+    pic := g.AddText("x" lvx " y535 w16 h16 +0x3 Hidden", "")
     ; [live-bar] countdown bar: one empty text control that LiveBarTick paints itself (anti-aliased, double-buffered)
-    bar := g.AddText("x" lay.ix " y612 w" lay.iw " h6 +0x100", "")
+    bar := g.AddText("x" lay.ix " y584 w" lay.iw " h6 +0x100", "")
     RegisterTip(bar, "Drains from right to left until this monitor dims.")
     ref := { t1: t1, t2: t2, t3: t3, t4: t4, lblNow: lblNow, lblState: lblState, lblAfter: lblAfter, lblIn: lblIn, pic: pic,
              picShown: false, iconPath: "", iconW: 20, ix: lay.ix, fullW: lay.iw, lvx: lvx, lvW: lvW,
@@ -1033,7 +1011,7 @@ ApplyLiveBar(ref, lines) {
     }
     if (lines.countdown >= 0 && lines.countdown <= 3) {
         ref.bcolTgt := 0xFF4D4F
-    } else if (lines.state = "Gentle dim") {
+    } else if (lines.state = "Gentle") {
         ref.bcolTgt := 0xF59E0B
     } else {
         ref.bcolTgt := ThemeAccentRgb
@@ -1418,7 +1396,8 @@ SyncLiveStatusBoxes(*) {
       if !AnyMonitorAutoEnabled() {
         off := LiveStatusOffLines()
         for ref in LiveStatusRefs {
-            try ApplyLiveStatusLines(ref, off)
+            if (ref.tab = curTab)
+                try ApplyLiveStatusLines(ref, off)
         }
         return
     }
@@ -1439,7 +1418,7 @@ SyncLiveStatusBoxes(*) {
 ; Moved out of OLED_Engine.ahk unchanged: settings-window code for this module
 ; ------------------------------------------------------------------------------
 GentleTip(monLabel) {
-    return "Gentle dim: a few seconds before " monLabel " dims fully, the screen drops partway as a heads-up. Move the mouse and it comes straight back, so nothing is lost. Works with Auto dim, so it is only available while Auto dim is on."
+    return "Gentle: a few seconds before " monLabel " dims fully, the screen drops partway as a heads-up. Move the mouse and it comes straight back, so nothing is lost. Works with Auto dim, so it is only available while Auto dim is on."
 }
 
 ; Moved out of OLED_Engine.ahk unchanged: GetExtraMonitorIndices, GetExtraMonTrayLabel
@@ -1460,4 +1439,49 @@ GetExtraMonTrayLabel(monIdx) {
     hkDisp := ""
     try hkDisp := FormatHotkeyForDisplay(GetMonitorHotkeyVar(monIdx))
     return (hkDisp != "") ? ("Dim / Blackout Monitor " monIdx " (" hkDisp ")") : ("Dim / Blackout Monitor " monIdx)
+}
+; [hint-fade] Shows / hides a small muted note with a quick fade (OnCtlColor reads LiveFadeMap). It repaints only when the
+; state actually changes, so dragging a slider does not keep redrawing the note, and it runs at once instead of on a timer.
+FadeHint(ctrl, show, animate := false) {    ; instant: a timer fade lags while the slider is held
+    global LiveFadeMap, LiveMutedMap
+    static jobs := Map(), running := false
+    hwnd := ctrl.Hwnd
+    target := show ? 1.0 : 0.0
+    LiveMutedMap[hwnd] := true
+    if (!animate || !LiveFadeMap.Has(hwnd)) {    ; while the tab is built: set at once
+        LiveFadeMap[hwnd] := target
+        if jobs.Has(hwnd) {
+            jobs.Delete(hwnd)
+        }
+        DllCall("RedrawWindow", "Ptr", hwnd, "Ptr", 0, "Ptr", 0, "UInt", 0x0105)
+        return
+    }
+    if (LiveFadeMap[hwnd] = target && !jobs.Has(hwnd)) {
+        return
+    }
+    jobs[hwnd] := target
+    if !running {    ; [no-stutter] a timer steps the fade, so slider drags are never blocked
+        running := true
+        SetTimer(Step, 15)
+    }
+
+    Step() {
+        done := []
+        for h, goal in jobs {
+            now := LiveFadeMap[h]
+            now := (goal > now) ? Min(goal, now + 0.2) : Max(goal, now - 0.2)
+            LiveFadeMap[h] := now
+            DllCall("RedrawWindow", "Ptr", h, "Ptr", 0, "Ptr", 0, "UInt", 0x0105)
+            if (now = goal || !DllCall("IsWindow", "Ptr", h)) {
+                done.Push(h)
+            }
+        }
+        for h in done {
+            jobs.Delete(h)
+        }
+        if !jobs.Count {
+            running := false
+            SetTimer(Step, 0)
+        }
+    }
 }

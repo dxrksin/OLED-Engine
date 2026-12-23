@@ -78,6 +78,39 @@ BuildAboutTab(g, tabs, lay, aboutTabIdx, tabH) {
     boxLog := AddSectionBox(g, lay.bx, aboutY, lay.bw, 24 + logEditH + 14, logTitleText, UI_Dark_Mode)
     txtLogTitle := boxLog.title
     changelogEntries := [
+        ["Version", "2.5.0"],
+        ["New", "Command-Line Control: Run OLED_Engine.exe with a command to control an already-running instance (matching tray items and hotkeys) and exit — useful for Stream Deck buttons, Task Scheduler, and scripts."],
+        ["New", "Daily Preset Schedules: Added an `"Only between`" time schedule to Presets that works with apps or standalone as a day/night profile, supports overnight"],
+        ["New", "HDR / SDR Tracking: The Weekly Report now tracks HDR and SDR time per monitor (or all combined), included in Copy summary and CSV export (`"HDR min`", `"SDR min`")."],
+        ["New", "Native Controller Support: Added native Steam Controller (VID_28DE&PID_1304) and PlayStation controller support (including PlayStation Move) to prevent dimming during gameplay."],
+        ["New", "Running Process Picker: Choose directly from running processes when adding competitive games, video players, and browsers."],
+        ["New", "Editable Zones & Export/Import: Existing mouse-drawn zones can now be edited, and zones can be exported and imported with their window states."],
+        ["New", "Live Status Countdown: Added a live countdown bar for dim and blackout."],
+        ["New", "Force Close Apps Option: Added a local-only Game Automation setting for users who need tray apps force-closed immediately (does not transfer when importing/exporting settings)."],
+        ["Fixes", "Cursor & Desktop Icons on Exit: Fixed cursor and desktop icons failing to restore after quitting normally or force-closing OLED Engine."],
+        ["Fixes", "Duplicate Tray Icon & Rapid-Scroll Warning: Fixed the secondary --cursor-watchdog process registering its own tray icon and scroll-wheel hotkeys (triggering the `"71 hotkeys have been received`" warning on free-spin wheels)."],
+        ["Fixes", "● G-Sync Automation & App Recovery: Fixed inverted G-Sync status display, repeated `"switch failed`" errors, G-Sync state verification, and closed apps failing to reopen."],
+        ["Fixes", "Game Automation Closing (Behavior Change): Requests a normal close by default instead of force-killing apps waiting at a save prompt after 250 ms. Enable Force close apps if you need the previous behavior. (thanks @tofurahie)"],
+        ["Fixes", "Game A to B Switching: Repeated Test Game Mode calls keep launch records for already-closed apps. Switching trigger games reopens apps unique to the previous game, keeps shared apps closed, and processes the new game's list. (thanks @tofurahie)"],
+        ["Fixes", "Secondary Monitors Waking During Games: Input while a game has focus now counts for the game's monitor instead of waking or resetting secondary monitors when a hidden, unclipped pointer drifts onto them."],
+        ["Fixes", "Taskbar Dimmer on Unfocused Fullscreen Video: Fixed the black bar appearing over fullscreen video on the main OLED monitor when clicking onto a second monitor."],
+        ["Fixes", "DPI Scaling & Tab-Hover Flicker: Fixed blurry rendering above 100% scaling and flashing/flickering when hovering between tabs."],
+        ["Fixes", "Disabled Toggles: Fixed greyed-out toggles rendering cut off, cut in half, or cloned."],
+        ["Fixes", "Scroll-Wheel Boxes: Fixed boxes flickering and reverting to the legacy style."],
+        ["Fixes", "Browser Playback Detection: Unified both browser scans with the same visible-window and playback checks. Playing Windows media sessions or browser display requests can keep muted, windowed video awake without a known site title; paused sessions alone do not count (signals remain process-wide). (thanks @tofurahie)"],
+        ["Fixes", "Held XInput Controls: Count held XInput controls even when the packet number stays constant, keeping existing analog thresholds. (thanks @tofurahie)"],
+        ["Fixes", "DDC/CI Settling, Display-Off Stats & Monitor Settings: Kept the DDC/CI settling interval and recognized physical input during it; counted powered-off displays as off in usage history and paused the refresh clock on Windows display-off notifications; separated display index 1 from index 2 when another display is primary; clamped dynamic monitor settings on load. (thanks @tofurahie)"],
+        ["Fixes", "Preset Backup & Save Flushing: Kept the working preset backup after recovering from a corrupt main file; flushed queued settings and preset saves on normal exit and cancelled them during import or restore. (thanks @tofurahie)"],
+        ["Performance", "Lower CPU Usage During Screen-Share Checks: Reuses a single process snapshot across fullscreen detection and both screen-capture capability lists (including when the fullscreen list is empty, with a ProcessExist fallback if Windows returns an empty snapshot). On the reporter's v2.4.2 setup (71 non-packaged capture entries), 15-second samples averaged 0.38% total CPU vs. 5.33% before; results depend on process count and capture history. (thanks @tofurahie)"],
+        ["Performance", "Near-Instant Restore from Tray: Opening OLED Engine while minimized, in the tray, or already running is now near-instant."],
+        ["Performance", "Help & About Tab: Fixed slowdown when opening the expanded `"What's New`" section."],
+        ["Improvements", "Presets Tab: Revamped into a cleaner three-card layout (Preset / Turns on when / While it's on) with a shorter two-line summary."],
+        ["Improvements", "Stats Tab & Weekly Report: Reorganized for a clearer, simpler view."],
+        ["Improvements", "Zones, General, Browser & Automation Tabs: Tidied up layouts and fixed cramped or cut-off text for readability."],
+        ["Improvements", "Hotkeys Keybinds Guide: Tidied up layout and readability."],
+        ["Improvements", "Custom Colors & Eyedropper: Simplified custom color, eyedropper, and accent color controls."],
+        ["Improvements", "UI Styling: Revamped tooltips and number fields, anti-aliased tabs with updated hover animation, and unified scroll-wheel boxes to one consistent look."],
+        ["Improvements", "General Tab: Re-Organized the layout for a more clearer, simplified view."],
         ["Version", "2.4.2"],
         ["New", "Taskbar sliders (#30): Added configurable Hover delay (0-5000 ms, default 350 ms) and Fade speed (0-2000 ms, default 450 ms) sliders under Settings → OLED Care → Taskbar (thanks to @danielb1000)"],
         ["New", "Verified updates: The built-in updater now checks a signature before installing a new release to make sure the download hasn't been tampered with."],
@@ -277,7 +310,7 @@ BuildAboutTab(g, tabs, lay, aboutTabIdx, tabH) {
         ["Tray icon",        "The top-right dot shows the dim state and the bottom-right dot shows pixel refresh. Hover the icon for a live countdown."]
     ]
     legendGroups := [
-        ["Dim state",     [["Active", 0, 0], ["Gentle dim", 0, 1], ["Dimmed", 0, 2], ["Paused", 0, 3], ["Never dim", 0, 4]]],
+        ["Dim state",     [["Active", 0, 0], ["Gentle", 0, 1], ["Dimmed", 0, 2], ["Paused", 0, 3], ["Never dim", 0, 4]]],
         ["Pixel refresh", [["Up to date", 0, 0], ["Due soon", 1, 0], ["Overdue", 2, 0]]]
     ]
 
@@ -354,9 +387,9 @@ BuildAboutTab(g, tabs, lay, aboutTabIdx, tabH) {
     boxHelp.Move(, , , helpBoxH)
     aboutY += helpBoxH + 8
 
-    boxCrash := AddSectionBox(g, lay.bx, aboutY, lay.bw, 100, "Silent Crash && State Diagnostics", UI_Dark_Mode)
+    boxCrash := AddSectionBox(g, lay.bx, aboutY, lay.bw, 100, "Error Log", UI_Dark_Mode)
     aboutLater.Push(boxCrash)
-    txtErrInfo := g.AddText("x" lay.ix " y" (aboutY + 24) " w" lay.iw " +0x100", "Unexpected errors are captured quietly in logs\errors.log, with the last " RING_LOG_MAX " events leading up to each one, and never interrupt you with popups. Newest entries are always at the top.")
+    txtErrInfo := g.AddText("x" lay.ix " y" (aboutY + 24) " w" lay.iw " +0x100", "Unexpected errors are captured quietly in logs\errors.log, with a short note of what happened just before each one, and never interrupt you with popups. Newest entries are always at the top.")
     StyleControlTheme(txtErrInfo, UI_Dark_Mode, true)
     txtErrInfo.GetPos(, , , &errInfoH)
     aboutLater.Push(txtErrInfo)
@@ -374,12 +407,12 @@ BuildAboutTab(g, tabs, lay, aboutTabIdx, tabH) {
     StyleControlTheme(btnBugReport, UI_Dark_Mode)
     aboutLater.Push(btnBugReport)
     RegisterTip(btnBugReport, "Opens the OLED Engine GitHub issues page in your browser so you can report a bug. Please include your version (v" APP_VERSION ") and your Windows build.")
-    btnBugReport.OnEvent("Click", (*) => RunAsDesktopUser(BUGREPORT_URL))
+    btnBugReport.OnEvent("Click", (*) => LogViewer.Export())
     btnFeatureReq := g.AddButton("x" (lay.ir - 150 - 8 - 160) " y" crashBtnY " w160 h26", "💡  Submit a Feature")
     StyleControlTheme(btnFeatureReq, UI_Dark_Mode)
     aboutLater.Push(btnFeatureReq)
     RegisterTip(btnFeatureReq, "Opens the OLED Engine GitHub issues page in your browser: click New issue, then choose the feature request option to suggest an idea. Please include your version (v" APP_VERSION ").")
-    btnFeatureReq.OnEvent("Click", (*) => RunAsDesktopUser(FEATUREREQ_URL))
+    btnFeatureReq.OnEvent("Click", (*) => LogViewer.Feature())
 
     crashBoxH := crashBtnY - aboutY + 26 + 14
     boxCrash.Move(, , , crashBoxH)

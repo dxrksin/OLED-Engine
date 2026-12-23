@@ -9,7 +9,7 @@
 ;   FastWakePoll, GetForegroundWindowPoint, TriggerInstantWake, ArmManualPrimaryWake,
 ;   ArmManualExtraMonWake, RearmManualWakeAnchors, WakeManualExtraMon, ProcessManualExtraWake,
 ;   ProcessManualPrimaryWake, IsGamepadActive, LoadXInputLibrary
-; Settings-window UI moved here from OLED_Engine.ahk (unchanged): WakeAllChecks, AddWakeAllCheckbox, SyncWakeAllChecks, AddWakeDropdown
+; Settings-window UI moved here from OLED_Engine.ahk (unchanged): AddWakeDropdown
 ; ==============================================================================
 
 ; [wheel-wake] Mouse-wheel ticks (the idle timer never saw them). The hotkeys only store a timestamp, and the ~ prefix lets the scroll
@@ -381,100 +381,7 @@ TriggerInstantWake(evX := -99999, evY := -99999, isInput := false, isKeyboard :=
         }
     }
 
-    ; [wake-all] a mouse wake on any monitor wakes every dimmed monitor when the toggle is on
-    if (!isKeyboard && !blockedByGrace) {
-        WakeAllMonitorsNow(now)
-    }
     SyncWakeHooks()
-}
-
-; [wake-all] Wakes Monitor 1 and every extra monitor at once (only when "Wake all monitors" is ticked).
-; Manual dims still respect their short grace window so the hotkey press itself does not undo them.
-WakeAllMonitorsNow(now := 0) {
-    global isPeekActive
-    if isPeekActive {    ; [peek] no wake while the Peek key is held
-        return
-    }
-    global isManualBlackoutOn, isManualPrimaryDimOn, isAutoPrimaryDimmed, primaryPreDimAlpha
-    global isManualExtraDimOn, isAutoExtraDimmed, manualExtraMonSet, extraMonDimmedSet, extraMonPreDimSet
-    global manualPrimaryStartTick, manualExtraStartTick, manualExtraMonStartTick, manualExtraMonAnchorPt
-    global extraMonLastActiveTick, lastExtraActiveTick, MANUAL_WAKE_GRACE_MS
-    static busy := false
-    if (busy || !GetWakeAllMonitors()) {
-        return
-    }
-    if (now = 0) {
-        now := A_TickCount
-    }
-    busy := true
-    try {
-        woke := false
-        if (isManualBlackoutOn || isManualPrimaryDimOn) {
-            if (now - manualPrimaryStartTick > MANUAL_WAKE_GRACE_MS) {
-                if isManualBlackoutOn {
-                    SetManualBlackout(false)
-                }
-                isManualPrimaryDimOn := false
-                isAutoPrimaryDimmed  := false
-                primaryPreDimAlpha   := 0
-                StartPrimaryOverlayFade(0)
-                ResetPrimaryIdleTimers(now)
-                woke := true
-            }
-        } else if isAutoPrimaryDimmed {
-            isAutoPrimaryDimmed := false
-            primaryPreDimAlpha  := 0
-            StartPrimaryOverlayFade(0)
-            ResetPrimaryIdleTimers(now)
-            woke := true
-        } else if (primaryPreDimAlpha > 0) {
-            ClearPrimaryPreDim()
-        }
-        manualExtra := (isManualExtraDimOn || manualExtraMonSet.Count > 0)
-        if (manualExtra || isAutoExtraDimmed || extraMonPreDimSet.Count > 0) {
-            extraGraceOk := true
-            if manualExtra {
-                if (isManualExtraDimOn && (now - manualExtraStartTick <= MANUAL_WAKE_GRACE_MS)) {
-                    extraGraceOk := false
-                } else {
-                    for mIdx, _ in manualExtraMonSet {
-                        t0 := manualExtraMonStartTick.Has(mIdx) ? manualExtraMonStartTick[mIdx] : manualExtraStartTick
-                        if (now - t0 <= MANUAL_WAKE_GRACE_MS) {
-                            extraGraceOk := false
-                            break
-                        }
-                    }
-                }
-            }
-            if extraGraceOk {
-                hadFullDim := (manualExtra || isAutoExtraDimmed)
-                isManualExtraDimOn := false
-                isAutoExtraDimmed  := false
-                manualExtraMonSet  := Map()
-                extraMonDimmedSet  := Map()
-                extraMonPreDimSet  := Map()
-                manualExtraMonStartTick.Clear()
-                manualExtraMonAnchorPt.Clear()
-                Loop GetDetectedMonitorCount() {
-                    extraMonLastActiveTick[A_Index] := now
-                }
-                lastExtraActiveTick := now
-                StartExtraFade(0)
-                ResetExtraIdleTimers(now)
-                if hadFullDim {
-                    woke := true
-                }
-            }
-        }
-        if woke {
-            UpdateCursorVisibility()
-            NotifyWakeEvent()
-            DebugLogEvent("Wake all monitors - mouse activity on one monitor")
-            SetupTrayMenu()
-        }
-    } finally {
-        busy := false
-    }
 }
 
 ; Records the toggle timestamp + cursor anchor for a manual Monitor 1 dim / blackout
@@ -611,9 +518,6 @@ ProcessManualExtraWake(now, hasCursorPos, curX, curY, activeExtraMon, inputHappe
         return false
     }
     woke := WakeManualExtraMon(activeExtraMon, now)
-    if woke {
-        WakeAllMonitorsNow(now)    ; [wake-all]
-    }
     return woke
 }
 
@@ -661,9 +565,6 @@ ProcessManualPrimaryWake(now, hasCursorPos, curX, curY, onExtraNow, inputHappene
     LogPrimaryWake(inputHappened ? "keyboard / mouse / controller input" : "mouse moved on Monitor 1")
     ResetPrimaryIdleTimers(now)
     SetupTrayMenu()
-    if (!inputHappened || clicked) {
-        WakeAllMonitorsNow(now)    ; [wake-all] mouse move / click only, not typing
-    }
     return true
 }
 
@@ -677,48 +578,16 @@ LoadXInputLibrary() {
     return ""
 }
 
-; ------------------------------------------------------------------------------
-; Moved out of OLED_Engine.ahk unchanged: settings-window code for this module
-; ------------------------------------------------------------------------------
-; [wake-all] "Wake all monitors" checkbox, one per monitor tab. They all mirror each other: ticking one ticks / unticks the rest,
-; and Apply saves the shared value. Sits at the top right, to the right of the Wake dropdown.
-WakeAllChecks() {
-    static arr := []
-    return arr
-}
-
-AddWakeAllCheckbox(g, lay, darkMode, reset := false) {
-    arr := WakeAllChecks()
-    if reset {
-        arr.Length := 0
-    }
-    chk := g.AddCheckbox("x" (lay.bx + lay.bw - 8 - 124) " y45 w124 h23 Checked" GetWakeAllMonitors(), "All monitors")
-    StyleControlTheme(chk, darkMode)
-    RegisterTip(chk, "When ticked, moving or clicking the mouse (as set in each monitor's Wake dropdown) wakes ALL dimmed monitors, not only the one the cursor is on. This setting is shared: it is the same on every monitor tab. Takes effect with Apply.")
-    chk.OnEvent("Click", SyncWakeAllChecks)
-    arr.Push(chk)
-    return chk
-}
-
-SyncWakeAllChecks(src, *) {
-    v := src.Value
-    for c in WakeAllChecks() {
-        if (c.Hwnd != src.Hwnd) {
-            try c.Value := v
-        }
-    }
-    MarkSettingsDirty()
-}
-
 ; Builds the "Wake: [Move | Click | Move + Click]" control on a monitor tab (identical on every tab)
 AddWakeDropdown(g, lay, darkMode, monIdx, monLabel) {
-    ddlW := 104
+    ddlW := 116
     lblW := 44
-    ddlX := lay.bx + lay.bw - 8 - 124 - 6 - ddlW    ; [wake-all] leaves room on the right for the "All monitors" checkbox
+    ddlX := lay.bx + lay.bw - ddlW    ; right edge lines up with the section boxes
     lbl := g.AddText("x" (ddlX - lblW - 4) " y45 h23 w" lblW " Right +0x200 +0x100", "Wake:")
     StyleControlTheme(lbl, darkMode)
     ddl := g.AddDropDownList("x" ddlX " y45 w" ddlW " Choose" GetWakeMode(monIdx), ["Move", "Click", "Move + Click"])
     StyleControlTheme(ddl, darkMode)
+    ddl.SetFont("s8.5")    ; so "Move + Click" fits
     RegisterTip(ddl, "What wakes a dimmed " monLabel ": mouse movement, a left/right click, or both. Only input while the cursor is on this monitor counts.")
     ddl.OnEvent("Change", MarkSettingsDirty)
     return ddl

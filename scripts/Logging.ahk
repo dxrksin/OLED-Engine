@@ -28,12 +28,7 @@ PushRingLog(msg, level := "INFO") {
 }
 
 OpenErrorLogFile() {
-    global ErrorLogPath
-    if !FileExist(ErrorLogPath) {
-        MsgBox("No runtime errors have been logged yet.`n`nExpected path:`n" ErrorLogPath, "OLED Engine Error Log", "Iconi")
-        return
-    }
-    OpenInNotepad(ErrorLogPath)
+    LogViewer.Show("errors")
 }
 
 OnScriptRuntimeError(err, mode) {
@@ -56,8 +51,8 @@ OnScriptRuntimeError(err, mode) {
         try TaskbarDimming.Shutdown()
     }
 
-    errMsg := "Unhandled error (" mode "): " err.Message " | What: " err.What " | File: " err.File " (line " err.Line ")"
-    PushRingLog(errMsg, "ERROR")
+    SplitPath(err.File, &errFile)
+    errMsg := err.Message " (" errFile ", line " err.Line ")"
     DebugLogEvent(errMsg, "ERROR")
 
     try {
@@ -72,24 +67,27 @@ OnScriptRuntimeError(err, mode) {
 
         ; [log-order] Newest error goes to the TOP of errors.log (the file is rewritten with the new block in front), and the
         ; recent-activity list inside each block is also newest first, so the first thing you read is the latest event.
-        stamp := FormatTime(, "yyyy-MM-dd hh:mm:ss tt")
-        dump := "================================================================================`r`n"
-        dump .= "ERROR  " stamp "     (OLED Engine v" APP_VERSION " | AutoHotkey v" A_AhkVersion " | " mode ")`r`n"
-        dump .= "--------------------------------------------------------------------------------`r`n"
-        dump .= "What happened : " err.Message "`r`n"
+        plain := ""
+        try plain := LogViewer.Explain(err.Message)
+        dump := "============================================================`r`n"
+        dump .= "ERROR  " FormatTime(, "yyyy-MM-dd hh:mm:ss tt") "     (OLED Engine v" APP_VERSION ")`r`n"
+        dump .= "What happened : " (plain ? plain.mean : "Something went wrong inside the app.") "`r`n"
+        dump .= "Message       : " err.Message "`r`n"
+        dump .= "Where         : " errFile ", line " err.Line "`r`n"
+        try dump .= "Code          : " Trim(StrSplit(FileRead(err.File, "UTF-8"), "`n", "`r")[err.Line]) "`r`n"
+        dump .= "---- Developer details ----`r`n"
         dump .= "Function      : " err.What "`r`n"
-        dump .= "Where         : " err.File " (line " err.Line ")`r`n"
-        if (err.Extra != "") {
+        if (err.Extra != "")
             dump .= "Extra info    : " err.Extra "`r`n"
-        }
-        dump .= "App state     : Paused=" OnOff(isAutomationPaused) " | ManualBlackout=" OnOff(isManualBlackoutOn) " | ManualDim=" OnOff(isManualPrimaryDimOn) " | AutoDim=" OnOff(isAutoPrimaryDimmed) " | HDR=" OnOff(Active_HDR_Mode) "`r`n"
-        if (err.Stack != "") {
-            dump .= "Call stack    :`r`n" StrReplace(err.Stack, "`n", "`r`n") "`r`n"
-        }
-        dump .= "Recent activity before the error (" RingLogBuffer.Length " events, newest first):`r`n"
-        idx := RingLogBuffer.Length
-        while (idx >= 1) {
-            dump .= "  " RingLogBuffer[idx] "`r`n"
+        dump .= "App state     : Paused=" OnOff(isAutomationPaused) " | Blackout=" OnOff(isManualBlackoutOn) " | ManualDim=" OnOff(isManualPrimaryDimOn) " | AutoDim=" OnOff(isAutoPrimaryDimmed) " | HDR=" OnOff(Active_HDR_Mode) "`r`n"
+        dump .= "AutoHotkey    : " A_AhkVersion " (" mode ")`r`n"
+        if (err.Stack != "")
+            dump .= "Call stack    :`r`n" RTrim(StrReplace(StrReplace(err.Stack, "`r"), "`n", "`r`n"), "`r`n") "`r`n"
+        dump .= "Recent activity (newest first):`r`n"
+        idx := RingLogBuffer.Length, shown := 0
+        while (idx >= 1 && shown < 15) {
+            if !InStr(RingLogBuffer[idx], "| DEBUG |")
+                dump .= "  " RingLogBuffer[idx] "`r`n", shown += 1
             idx -= 1
         }
         dump .= "`r`n"
@@ -162,17 +160,7 @@ OpenInNotepad(path) {
 }
 
 OpenDebugLogFile(overridePath := "") {
-    logPath := GetEffectiveDebugLogPath(overridePath)
-    try {
-        if !FileExist(logPath) {
-            f := FileOpen(logPath, "w", "UTF-8")
-            f.Write(FormatTime(, "yyyy-MM-dd hh:mm:ss tt") " | INFO  | Debug log started (newest entries are at the top)`r`n")
-            f.Close()
-        }
-        OpenInNotepad(logPath)
-    } catch as err {
-        MsgBox("Could not open log file:`n" logPath "`n`n" err.Message, "Debug Log", "Icon!")
-    }
+    LogViewer.Show("activity", overridePath)
 }
 
 DebugLogEvent(msg, level := "INFO") {
@@ -281,6 +269,13 @@ LogPrimaryWake(why) {
 }
 
 ShowHideDiagnostics() {
+    out := BuildDiagnostics()
+    A_Clipboard := out
+    DebugLogEvent("Hide diagnostics: " StrReplace(out, "`n", " | "))
+    SelfTest.Show(out)    ; report window with a "Run Self-Test" button (scripts\SelfTest.ahk)
+}
+
+BuildDiagnostics() {
     global Desktop_Hide_Enabled, isAutomationPaused, isManualBlackoutOn, isManualPrimaryDimOn, isAutoPrimaryDimmed
     global isCursorIdleHidden, areCursorsHidden, areDesktopIconsHidden, lastCursorMoveTick, lastDesktopIconActiveTick
     global Presets, presetPinned
@@ -312,10 +307,7 @@ ShowHideDiagnostics() {
         out .= "Desktop icon list found: " (lv ? "yes, visible=" (DllCall("IsWindowVisible", "Ptr", lv, "Int") ? "yes" : "no") : "NO") "`n"
     }
     out .= "Keyboard/mouse idle (ms): " A_TimeIdle "`n"
-    out := RedactPaths(out)
-    A_Clipboard := out
-    DebugLogEvent("Hide diagnostics: " StrReplace(out, "`n", " | "))
-    SelfTest.Show(out)    ; report window with a "Run Self-Test" button (scripts\SelfTest.ahk)
+    return RedactPaths(out)
 }
 
 ; ==============================================================================

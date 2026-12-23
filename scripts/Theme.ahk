@@ -1102,9 +1102,10 @@ UiAnimStore() {
 
 UiAnimTrack(hwnd, target, key := "", ms := 120) {
     global SettingsGui
-    ; only controls inside the Settings window animate
+    ; only controls inside the Settings window, or a window marked OEAnimate, animate
     try {
-        if (!IsObject(SettingsGui) || DllCall("GetAncestor", "Ptr", hwnd, "UInt", 2, "Ptr") != SettingsGui.Hwnd) {
+        root := DllCall("GetAncestor", "Ptr", hwnd, "UInt", 2, "Ptr")
+        if (!DllCall("GetPropW", "Ptr", root, "Str", "OEAnimate", "Ptr") && (!IsObject(SettingsGui) || root != SettingsGui.Hwnd)) {
             return target
         }
     } catch {
@@ -1225,6 +1226,12 @@ OnCheckboxCustomDraw(chkCtrl, lParam) {
     DllCall("FillRect", "Ptr", hdc, "Ptr", bgRc.Ptr, "Ptr", bgBrush)
     DllCall("DeleteObject", "Ptr", bgBrush)
 
+    if MasterSwitches().Has(chkCtrl.Hwnd) {
+        PaintMasterSwitch(chkCtrl, hdc, l, t, r, b, checked, enabled, MasterSwitches()[chkCtrl.Hwnd])
+        BufferedPaintEnd(bp)
+        return 0x00000004
+    }
+
     ; switch geometry
     tw := 32, th := 18
     tx := l + 1
@@ -1273,6 +1280,60 @@ OnCheckboxCustomDraw(chkCtrl, lParam) {
     return 0x00000004   ; CDRF_SKIPDEFAULT
 }
 
+; The main on / off switch of a tab: a full-width bar holding the switch, the title and the current state.
+; It is still an ordinary checkbox, so .Value and Click work as before.
+MasterSwitches() {
+    static m := Map()
+    return m
+}
+
+MakeMasterSwitch(chk, offText := "", onText := "", lineW := 0) {
+    global UI_Dark_Mode
+    if lineW {    ; [master-line] thin full-width divider under the header row
+        chk.GetPos(&cx, &cy, , &ch)
+    }
+    MasterSwitches()[chk.Hwnd] := {on: onText, off: offText}
+    chk.Redraw()
+}
+
+PaintMasterSwitch(chk, hdc, l, t, r, b, checked, enabled, words) {
+    global UI_Dark_Mode, ThemeTextRgb, ThemeDisabledRgb, ThemeMutedRgb, ThemeBgRgb
+    accentArgb := BgrToArgb(GetWindowsAccentColorBGR())
+    prog := UiAnimTrack(chk.Hwnd, checked ? 1 : 0)
+    h := b - t
+    th := 18, tw := 32
+    pad := Round(14 * A_ScreenDPI / 96)    ; same inset as the controls inside the section boxes
+    tx := l + pad + 1, ty := t + (h - th) // 2
+    GdipStart()
+    gfx := 0
+    DllCall("gdiplus\GdipCreateFromHDC", "Ptr", hdc, "Ptr*", &gfx)
+    DllCall("gdiplus\GdipSetSmoothingMode", "Ptr", gfx, "Int", 4)
+    GdipFillPill(gfx, tx, ty, tw, th, BlendArgb(UI_Dark_Mode ? 0xFF4A4A52 : 0xFFC4C7CE, enabled ? accentArgb : 0xFF77777F, prog))
+    knobD := th - 6
+    GdipFillCircle(gfx, Round(tx + 3 + (tw - knobD - 6) * prog), ty + 3, knobD, 0xFFFFFFFF)
+    DllCall("gdiplus\GdipDeleteGraphics", "Ptr", gfx)
+
+    hFont := DllCall("SendMessage", "Ptr", chk.Hwnd, "UInt", 0x0031, "Ptr", 0, "Ptr", 0, "Ptr")
+    oldFont := hFont ? DllCall("SelectObject", "Ptr", hdc, "Ptr", hFont, "Ptr") : 0
+    DllCall("SetBkMode", "Ptr", hdc, "Int", 1)
+    rc := Buffer(16, 0)
+    NumPut("Int", tx + tw + 9, "Int", t, "Int", r - pad, "Int", b, rc)
+    DllCall("SetTextColor", "Ptr", hdc, "UInt", RgbToBgr(enabled ? ThemeTextRgb : ThemeDisabledRgb))
+    DllCall("DrawTextW", "Ptr", hdc, "Str", chk.Text, "Int", -1, "Ptr", rc.Ptr, "UInt", 0x8024)    ; left
+    note := checked ? words.on : words.off
+    if (note != "") {    ; sits right after the title
+        size := Buffer(8, 0)
+        label := StrReplace(chk.Text, "&&", "&")
+        DllCall("GetTextExtentPoint32W", "Ptr", hdc, "Str", label, "Int", StrLen(label), "Ptr", size)
+        NumPut("Int", tx + tw + 9 + NumGet(size, 0, "Int") + pad, rc, 0)
+        DllCall("SetTextColor", "Ptr", hdc, "UInt", RgbToBgr(ThemeMutedRgb))
+        DllCall("DrawTextW", "Ptr", hdc, "Str", note, "Int", -1, "Ptr", rc.Ptr, "UInt", 0x24)
+    }
+    if oldFont {
+        DllCall("SelectObject", "Ptr", hdc, "Ptr", oldFont)
+    }
+}
+
 ; Paints the SDR | HDR button as a two-segment pill: the active side is highlighted.
 OnSdrHdrSwitchDraw(swCtrl, lParam) {
     global UI_Dark_Mode, ThemeTextRgb, ThemeDisabledRgb, HdrSwitchMap
@@ -1314,16 +1375,20 @@ OnSdrHdrSwitchDraw(swCtrl, lParam) {
     gfx := 0
     DllCall("gdiplus\GdipCreateFromHDC", "Ptr", hdc, "Ptr*", &gfx)
     DllCall("gdiplus\GdipSetSmoothingMode", "Ptr", gfx, "Int", 4)
-    GdipFillPill(gfx, l, t, w, h, UI_Dark_Mode ? 0xFF303036 : 0xFFE3E6EB)
-    ; [anim] the highlighted segment slides between SDR and HDR and blends its colour (progress 0 = SDR, 1 = HDR)
-    prog := UiAnimTrack(swCtrl.Hwnd, isHdr ? 1 : 0)
-    segX := Round((l + 2) + ((l + half) - (l + 2)) * prog)
-    if clickable {
-        sdrCol := UI_Dark_Mode ? 0xFF3F7FD9 : 0xFF2F6FE0
-        hdrCol := UI_Dark_Mode ? 0xFF3E9A62 : 0xFF2F8F57
-        GdipFillPill(gfx, segX, t + 2, half - 2, h - 4, BlendArgb(sdrCol, hdrCol, prog))
-    } else if supported {
-        GdipFillPill(gfx, segX, t + 2, half - 2, h - 4, UI_Dark_Mode ? 0xFF4A4A52 : 0xFFC9CDD4)
+    GdipFillPill(gfx, l, t, w, h, UI_Dark_Mode ? 0xFF2B2B30 : 0xFFE4E6EB)    ; flat track, no outline
+    ; [anim] the thumb slides between SDR (0) and HDR (1) while its colour blends from grey to the accent
+    prog := UiAnimTrack(swCtrl.Hwnd, isHdr ? 1 : 0, "", 260)
+    thumbW := half - 2
+    thumbX := Round(l + 2 + (w - 4 - thumbW) * prog)
+    hot := IsObject(info) && clickable && (NumGet(lParam, rcOff + 16 + 2 * A_PtrSize, "UInt") & 0x40)    ; CDIS_HOT
+    if (hot && info.hot && (info.hot = 2) != isHdr) {    ; light up the side under the mouse
+        GdipFillPill(gfx, l + 2 + (info.hot - 1) * (w - 4 - thumbW), t + 2, thumbW, h - 4, UI_Dark_Mode ? 0x18FFFFFF : 0x12000000)
+    }
+    if supported {
+        accent := GetWindowsAccentColorBGR()    ; BGR, same accent as the sliders
+        accentArgb := 0xFF000000 | ((accent & 0xFF) << 16) | (accent & 0xFF00) | ((accent >> 16) & 0xFF)
+        fill := clickable ? BlendArgb(0xFF3B73D9, accentArgb, prog) : (UI_Dark_Mode ? 0xFF3F3F46 : 0xFFC9CDD4)
+        GdipFillPill(gfx, thumbX, t + 2, thumbW, h - 4, fill)
     }
     DllCall("gdiplus\GdipDeleteGraphics", "Ptr", gfx)
 
@@ -1580,7 +1645,6 @@ OnTabDrawItem(wParam, lParam, msg, hwnd) {
     }
     itemId := NumGet(lParam, 8, "UInt")
     state  := NumGet(lParam, 16, "UInt")
-
     tciOff := (A_PtrSize = 8) ? 16 : 12
     tci := Buffer((A_PtrSize = 8) ? 40 : 28, 0)
     txt := Buffer(512, 0)
@@ -1592,7 +1656,7 @@ OnTabDrawItem(wParam, lParam, msg, hwnd) {
 
     ; [flicker-fix] draw the tab off-screen and copy it once; hover progress (0..1) comes from the hover animation
     tabProg := TabHoverState().prog.Get(itemId + 1, 0)
-    hov := tabProg * tabProg * (3 - 2 * tabProg)
+    hov := tabProg    ; [hover-smooth] the easing is done in TabHoverFrame
     bp := ""
     ox := l - 2, oy := t - 2
     hdc := BufferedPaintBegin(hdc, ox, oy, r + 2, b + 2, &bp)
@@ -1610,7 +1674,7 @@ OnTabDrawItem(wParam, lParam, msg, hwnd) {
 
     selFill   := MixRgb(ThemeSurfaceRgb, ThemeAccentRgb, UI_Modern_Look ? 0.90 : (UI_Dark_Mode ? 0.65 : 0.80))
     selBorder := MixRgb(ThemeSurfaceRgb, ThemeAccentRgb, 0.92)
-    unFill    := hov > 0 ? MixRgb(ThemeSurfaceRgb, ThemeAccentRgb, 0.16 * hov) : ThemeSurfaceRgb
+    unFill    := hov > 0 ? MixRgb(ThemeSurfaceRgb, ThemeAccentRgb, 0.24 * hov) : ThemeSurfaceRgb
     unBorder  := MixRgb(ThemeBgRgb, UI_Dark_Mode ? 0xFFFFFF : 0x000000, 0.16)
     fillCol   := (wLit >= 1) ? selFill : ((wLit <= 0) ? unFill : MixRgb(unFill, selFill, wLit))
     borderCol := (wLit >= 1) ? selBorder : ((wLit <= 0) ? unBorder : MixRgb(unBorder, selBorder, wLit))
@@ -1619,22 +1683,8 @@ OnTabDrawItem(wParam, lParam, msg, hwnd) {
     }
     ; [tab-aa] The pill is drawn anti-aliased exactly INSIDE the box the tab's clip region leaves visible (region = l+2, t+2, r-2, b-2),
     ; so the region's hard edge never cuts it and Windows' separator line (the column at r-2) stays cropped away. Hover only changes colour.
-    ; [tab-grow] While a tab is lighting up / dimming, its pill is the plain (unselected) pill with the selected colour growing from the
-    ; middle outwards inside it (and shrinking back to the middle when the tab is left), instead of a colour cross-fade.
-    if (wLit > 0 && wLit < 1) {
-        unBorderCol := UI_Soft_Look ? unFill : unBorder
-        DrawRoundedRectAA(hdc, l + 2, t + 2, r - 2, b - 2, 14, RgbToBgr(unFill), RgbToBgr(unBorderCol))
-        cx := (l + r) / 2
-        cy := (t + b) / 2
-        halfW := ((r - 2) - (l + 2)) / 2 * wLit
-        halfH := ((b - 2) - (t + 2)) / 2 * (0.6 + 0.4 * wLit)
-        if (halfW >= 1.5) {
-            DrawRoundedRectAA(hdc, Round(cx - halfW), Round(cy - halfH), Round(cx + halfW), Round(cy + halfH), 14, RgbToBgr(selFill), RgbToBgr(UI_Soft_Look ? selFill : selBorder))
-        }
-    } else {
-        DrawRoundedRectAA(hdc, l + 2, t + 2, r - 2, b - 2, 14, RgbToBgr(fillCol), RgbToBgr(borderCol))
-    }
-
+    ; [tab-crossfade] The whole pill stays put and only its colour fades: the old tab dims while the new one lights up.
+    DrawRoundedRectAA(hdc, l + 2, t + 2, r - 2, b - 2, 14, RgbToBgr(fillCol), RgbToBgr(borderCol))
 
     ; smaller font so long names fit
     hFont := SendMessage(0x31, 0, 0, hwndItem)
@@ -1658,13 +1708,8 @@ OnTabDrawItem(wParam, lParam, msg, hwnd) {
     oldF := DllCall("SelectObject", "Ptr", hdc, "Ptr", small ? small : hFont, "Ptr")
     DllCall("SetBkMode", "Ptr", hdc, "Int", 1)
 
-    if (wLit > 0.5) {
-        litCol := selFill
-        fillLum := (((litCol >> 16) & 0xFF) * 299 + ((litCol >> 8) & 0xFF) * 587 + (litCol & 0xFF) * 114) / 1000
-        tabTxtCol := (fillLum < 145) ? 0xFFFFFF : 0x111111
-    } else {
-        tabTxtCol := UI_Dark_Mode ? 0xD8D8D8 : 0x202020
-    }
+    fillLum := (((selFill >> 16) & 0xFF) * 299 + ((selFill >> 8) & 0xFF) * 587 + (selFill & 0xFF) * 114) / 1000
+    tabTxtCol := MixRgb(UI_Dark_Mode ? 0xD8D8D8 : 0x202020, (fillLum < 145) ? 0xFFFFFF : 0x111111, Max(0, Min(1, wLit)))    ; text fades too
     DllCall("SetTextColor", "Ptr", hdc, "UInt", RgbToBgr(tabTxtCol))
 
     txtRc := Buffer(16, 0)
@@ -1709,13 +1754,22 @@ OnCtlColor(wParam, lParam, msg, hwnd) {
         isOurWindow := true
     } else if (IsObject(StatsPromptGui) && hwnd = StatsPromptGui.gui.Hwnd) {
         isOurWindow := true
-    } else if (IsObject(RefreshPromptGui) && hwnd = RefreshPromptGui.Hwnd) {
-        isOurWindow := true
     } else if (IsObject(NeverDim.Dlg) && hwnd = NeverDim.Dlg.Hwnd) {
         isOurWindow := true
     }
     if !isOurWindow {
-        return
+        ; [popup-colors] the zone editor popups: their boxes (greyed ones too) follow the theme instead of Windows' white
+        if !DllCall("GetPropW", "Ptr", hwnd, "Str", "OENoBackdrop", "Ptr") {
+            return
+        }
+        cls := ""
+        try cls := WinGetClass("ahk_id " lParam)
+        isBox := (msg = 0x0133 || msg = 0x0134 || cls = "Edit")
+        rgb := isBox ? ThemeSurfaceRgb : ThemeBgRgb
+        DllCall("SetTextColor", "Ptr", wParam, "UInt", RgbToBgr(DllCall("IsWindowEnabled", "Ptr", lParam) ? ThemeTextRgb : ThemeDisabledRgb))
+        DllCall("SetBkColor", "Ptr", wParam, "UInt", RgbToBgr(rgb))
+        DllCall("SetDCBrushColor", "Ptr", wParam, "UInt", RgbToBgr(rgb))
+        return DllCall("GetStockObject", "Int", 18, "Ptr")    ; DC_BRUSH
     }
 
     hdc := wParam
@@ -1803,7 +1857,7 @@ SkinControl(hwnd) {
     name := StrLower(StrGet(cls, "UTF-16"))
     style := DllCall("GetWindowLongW", "Ptr", hwnd, "Int", -16, "Int")
     if (name = "button") {
-        if ((style & 0xF) > 1 || HdrSwitchMap.Has(hwnd)) {    ; only normal push buttons
+        if ((style & 0xF) > 1 || HdrSwitchMap.Has(hwnd) || (MonSw().pic && hwnd = MonSw().pic.Hwnd)) {    ; only normal push buttons
             return
         }
         ctrl := ""
@@ -1842,7 +1896,7 @@ SkinControl(hwnd) {
     DllCall("RedrawWindow", "Ptr", hwnd, "Ptr", 0, "Ptr", 0, "UInt", 0x0401)    ; INVALIDATE | FRAME
 }
 OnPushButtonDraw(btnCtrl, lParam) {
-    global ThemeBgRgb, ThemeTextRgb, ThemeDisabledRgb, ThemeAccentRgb, HdrSwitchMap
+    global ThemeBgRgb, ThemeTextRgb, ThemeDisabledRgb, ThemeAccentRgb, ThemeBackdropActive, HdrSwitchMap
     if HdrSwitchMap.Has(btnCtrl.Hwnd) {    ; the SDR | HDR switch paints itself
         return ""
     }
@@ -1868,15 +1922,31 @@ OnPushButtonDraw(btnCtrl, lParam) {
     }
     DrawRoundedFillRect(hdc, l, t, r + 1, b + 1, 0, RgbToBgr(PaintBgRgb(btnCtrl.Hwnd)))
     enP := UiAnimTrack(btnCtrl.Hwnd, enabled ? 1 : 0, "en", 130)    ; [fade] enabled <-> disabled blends instead of snapping
-    amount := 0.05 + (((state & 0x0001) ? 0.26 : (state & 0x0040) ? 0.19 : 0.12) - 0.05) * enP    ; pressed / hover / normal
-    fill := BoxColor(amount)
-    border := (enabled && (state & 0x0010)) ? ThemeAccentRgb : BoxColor(0.14 + 0.14 * enP)
+    ; [glass-buttons] With a working backdrop PaintBgRgb is black, which the glass shows through, so a dim colour mixed
+    ; from black reads as a light tint over the material. Normal themes mix the same amounts from the window background.
+    glass := PaintBgRgb(btnCtrl.Hwnd) = 0x000000 && ThemeBackdropActive
+    primary := InStr(btnCtrl.Text, "Save") && InStr(btnCtrl.Text, "Close")    ; the one solid button
+    press := (state & 0x0001), hover := (state & 0x0040)
+    amount := 0.07 + ((press ? 0.24 : hover ? 0.18 : 0.12) - 0.07) * enP
+    fill := glass ? MixRgb(0x000000, 0xFFFFFF, amount) : BoxColor(amount)
+    border := glass ? MixRgb(0x000000, 0xFFFFFF, 0.16 + 0.16 * enP) : BoxColor(0.18 + 0.12 * enP)
+    textRgb := ThemeTextRgb
+    if (primary && enabled) {
+        fill := press ? MixRgb(ThemeAccentRgb, 0x000000, 0.18) : hover ? MixRgb(ThemeAccentRgb, 0xFFFFFF, 0.10) : ThemeAccentRgb
+        border := fill
+        ; white or near-black text, whichever is easier to read on this accent colour
+        lum := 0.299 * (ThemeAccentRgb >> 16 & 255) + 0.587 * (ThemeAccentRgb >> 8 & 255) + 0.114 * (ThemeAccentRgb & 255)
+        textRgb := lum > 150 ? 0x101010 : 0xFFFFFF
+    }
+    if (enabled && (state & 0x0010)) {    ; keyboard focus ring
+        border := primary ? MixRgb(ThemeAccentRgb, 0xFFFFFF, 0.45) : ThemeAccentRgb
+    }
     DrawRoundedRectWithBorder(hdc, l + 1, t + 1, r - 1, b - 1, 8, RgbToBgr(fill), RgbToBgr(border))
 
     hFont := SendMessage(0x31, 0, 0, btnCtrl.Hwnd)
     oldFont := hFont ? DllCall("SelectObject", "Ptr", hdc, "Ptr", hFont, "Ptr") : 0
     DllCall("SetBkMode", "Ptr", hdc, "Int", 1)
-    DllCall("SetTextColor", "Ptr", hdc, "UInt", RgbToBgr(MixRgb(ThemeDisabledRgb, ThemeTextRgb, enP)))
+    DllCall("SetTextColor", "Ptr", hdc, "UInt", RgbToBgr(MixRgb(ThemeDisabledRgb, textRgb, enP)))
     rc := Buffer(16, 0)
     NumPut("Int", l + 4, "Int", t, "Int", r - 4, "Int", b, rc)
     DllCall("DrawTextW", "Ptr", hdc, "Str", btnCtrl.Text, "Int", -1, "Ptr", rc, "UInt", 0x8025)    ; CENTER|VCENTER|SINGLELINE|END_ELLIPSIS
@@ -2418,7 +2488,7 @@ PaintNativeScrollBars(hwnd) {
 }
 
 PaintBox(hwnd, hdc, kind) {
-    global ThemeBgRgb, ThemeSurfaceRgb, ThemeTextRgb, ThemeDisabledRgb, ThemeAccentRgb
+    global ThemeBgRgb, ThemeSurfaceRgb, ThemeTextRgb, ThemeDisabledRgb, ThemeAccentRgb, ThemeBackdropActive
     rc := Buffer(16, 0)
     DllCall("GetClientRect", "Ptr", hwnd, "Ptr", rc)
     w := NumGet(rc, 8, "Int"), h := NumGet(rc, 12, "Int")
@@ -2426,6 +2496,12 @@ PaintBox(hwnd, hdc, kind) {
     editable := false
     if (kind = 1) {
         editable := (DllCall("GetWindowLongW", "Ptr", hwnd, "Int", -16, "Int") & 0x3) = 2
+    }
+    if (w <= 2 || h <= 2) {    ; [stray-dot] a collapsed control (seen: a 1x1 up-down) would show as a white dot
+        brush := DllCall("CreateSolidBrush", "UInt", RgbToBgr(PaintBgRgb(hwnd)), "Ptr")
+        DllCall("FillRect", "Ptr", hdc, "Ptr", rc, "Ptr", brush)
+        DllCall("DeleteObject", "Ptr", brush)
+        return
     }
     saved := DllCall("SaveDC", "Ptr", hdc)
     if editable {    ; never paint over the text field inside a typeable dropdown
@@ -2454,9 +2530,16 @@ PaintBox(hwnd, hdc, kind) {
         DrawRoundedRectWithBorder(dc, 0, 0, w, h, 0, RgbToBgr(fill), RgbToBgr(edge))
         DrawBoxText(dc, hwnd, HotkeyLabel(hwnd), 7, 0, w - 4, h, textCol)
     } else if (kind = 1) {    ; dropdown
-        if hot {
-            fill := BoxColor(0.18)
+        ; [glass-dropdowns] same tint and border as the push buttons, over the backdrop or the plain background
+        glass := PaintBgRgb(hwnd) = 0x000000 && ThemeBackdropActive
+        if glass {
+            DrawRoundedFillRect(dc, 0, 0, w + 1, h + 1, 0, 0)
+        } else {
+            DrawRoundedFillRect(dc, 0, 0, w + 1, h + 1, 0, RgbToBgr(PaintBgRgb(hwnd)))
         }
+        amount := 0.07 + ((hot ? 0.18 : 0.12) - 0.07) * enP
+        fill := glass ? MixRgb(0x000000, 0xFFFFFF, amount) : BoxColor(amount)
+        border := glass ? MixRgb(0x000000, 0xFFFFFF, 0.16 + 0.16 * enP) : BoxColor(0.18 + 0.12 * enP)
         if (DllCall("GetFocus", "Ptr") = hwnd) {
             border := ThemeAccentRgb
         }
@@ -2685,6 +2768,19 @@ FieldBuddyRepaint(editHwnd) {
     }
 }
 
+; [white-flash] Shows a window cloaked (Windows draws it, but it is not on screen yet) and reveals it once it has painted
+ShowPainted(guiObj, opts := "") {
+    hwnd := guiObj.Hwnd
+    try DllCall("dwmapi\DwmSetWindowAttribute", "Ptr", hwnd, "UInt", 13, "Int*", 1, "UInt", 4)    ; DWMWA_CLOAK
+    try {
+        guiObj.Show(opts)
+        DllCall("RedrawWindow", "Ptr", hwnd, "Ptr", 0, "Ptr", 0, "UInt", 0x0181)    ; paint the window and its controls now
+        DllCall("dwmapi\DwmFlush")
+    } finally {
+        try DllCall("dwmapi\DwmSetWindowAttribute", "Ptr", hwnd, "UInt", 13, "Int*", 0, "UInt", 4)
+    }
+}
+
 ShowWithFade(guiObj, opts := "", ms := 160) {
     global ThemeRebuilding, ThemeBackdropActive
     hwnd := guiObj.Hwnd
@@ -2694,7 +2790,7 @@ ShowWithFade(guiObj, opts := "", ms := 160) {
     ; Theme rebuilds: no alpha fade (a layered window at alpha 0 leaves boxes/lines unpainted)
     ; Backdrop (Mica / Mica Alt / Acrylic) windows: no fade either, a layered window does not mix with the backdrop
   if (ThemeRebuilding || ThemeBackdropActive) {
-        guiObj.Show(opts)
+        ShowPainted(guiObj, opts)    ; [white-flash]
         DebugLogEvent("Settings build E: window shown, repainting (+" SettingsBuildMs() " ms)", "DEBUG")
         ForceFullRepaint(hwnd, !ThemeBackdropActive)
         DllCall("RedrawWindow", "Ptr", hwnd, "Ptr", 0, "Ptr", 0, "UInt", ThemeBackdropActive ? 0x0181 : 0x0585)

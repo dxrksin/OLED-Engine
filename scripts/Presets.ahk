@@ -839,7 +839,7 @@ BuildPresetsTab(g, dark, tabIdx := 0) {
     AddSectionBox(g, lay.bx, 100, lay.bw, 58, "Preset", dark)
     lblName := g.AddText("x42 y128 w50 +0x100", "Name")
     edtName := g.AddEdit("x96 y124 w" (lay.ir - 110 - 10 - 96) " -Multi Limit48")
-    chkOn := g.AddCheckbox("x" (lay.ir - 110) " y126 w110", "Enabled")
+    chkOn := g.AddCheckbox("x" (lay.ir - 110) " y124 h23 w110", "Enabled")
 
     ; ---- card 2: when it turns on ----
     AddSectionBox(g, lay.bx, 166, lay.bw, 176, "Turns on when", dark)
@@ -847,7 +847,7 @@ BuildPresetsTab(g, dark, tabIdx := 0) {
     btnAdd := g.AddButton("x" (lay.ir - 120) " y194 w120 h28", "Add App " arrow)
     btnRem := g.AddButton("x" (lay.ir - 120) " y228 w120 h28", "Remove")
     chkFg := g.AddCheckbox("x42 y282 w" lay.iw, "Only while the app is in focus (not just open)")
-    chkTime := g.AddCheckbox("x42 y310 w170", "Only between")
+    chkTime := g.AddCheckbox("x42 y306 h23 w170", "Only between")
     edtTimeFrom := g.AddEdit("x216 y306 w84 -Multi Limit8 Center")
     lblTimeAnd := g.AddText("x308 y310 w30 +0x100 Center", "and")
     edtTimeTo := g.AddEdit("x344 y306 w84 -Multi Limit8 Center")
@@ -861,14 +861,14 @@ BuildPresetsTab(g, dark, tabIdx := 0) {
     lblM1S := g.AddText("x42 y440 w" lay.lblW " +0x100", "Monitor 1 delay (s)")
     edtM1S := g.AddEdit("x" lay.e1 " y436 w56 Number Limit4")
     lblM1D := g.AddText("x" lay.c2x " y440 w" lay.lblW " +0x100", "Monitor 1 dim %")
-    edtM1D := g.AddEdit("x" lay.e2 " y436 w56 Number Limit3")
+    edtM1D := g.AddEdit("x" (lay.ir - 56) " y436 w56 Number Limit3")
     lblM2S := g.AddText("x42 y470 w" lay.lblW " +0x100", "Monitors 2+ delay (s)")
     edtM2S := g.AddEdit("x" lay.e1 " y466 w56 Number Limit4")
     lblM2D := g.AddText("x" lay.c2x " y470 w" lay.lblW " +0x100", "Monitors 2+ dim %")
-    edtM2D := g.AddEdit("x" lay.e2 " y466 w56 Number Limit3")
+    edtM2D := g.AddEdit("x" (lay.ir - 56) " y466 w56 Number Limit3")
     lblDesk := g.AddText("x42 y500 w" lay.lblW " +0x100", "Desktop icons idle (s)")
     edtDesk := g.AddEdit("x" lay.e1 " y496 w56 Number Limit4")
-    chkTbHide := g.AddCheckbox("x" lay.c2x " y498 w" lay.colW, "Hide the taskbar")
+    chkTbHide := g.AddCheckbox("x" lay.c2x " y496 h23 w" lay.colW, "Hide the taskbar")
 
     ; ---- summary + actions ----
     txtSum := g.AddText("x42 y536 w" lay.iw " h44", "")

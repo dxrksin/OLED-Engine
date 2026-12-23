@@ -113,17 +113,15 @@ UpdateCursorVisibility() {
                             onDimmed := false
                 onPrimaryScreen := false
                 clickMode := false
-                gameRun := IsCompGameRunning()
                 if (x >= rcL && x < rcR && y >= rcT && y < rcB) {
-                    if (primaryDimActive && (!gameRun || isManualBlackoutOn || isManualPrimaryDimOn || isTestingPrimaryDim || IsCompGameOnMonitor(priIdx))) {
+                    if primaryDimActive {    ; [dim-cursor] a dimmed monitor hides the pointer, competitive game running or not
                         onDimmed := true
                         onPrimaryScreen := true
                         clickMode := (GetWakeMode(priIdx) = 2)
                     }
                 } else if extraDimActive {
                     mon := GetExtraMonitorAtPoint(x, y)
-                                       if (mon > 0 && mon != priIdx && (isManualExtraDimOn || manualExtraMonSet.Has(mon) || (isAutoExtraDimmed && extraMonDimmedSet.Has(mon)))
-                        && (!gameRun || isManualExtraDimOn || manualExtraMonSet.Has(mon) || IsCompGameOnMonitor(mon))) {
+                                       if (mon > 0 && mon != priIdx && (isManualExtraDimOn || manualExtraMonSet.Has(mon) || (isAutoExtraDimmed && extraMonDimmedSet.Has(mon)))) {
                         onDimmed := true
                         clickMode := (GetWakeMode(mon) = 2)
                     }

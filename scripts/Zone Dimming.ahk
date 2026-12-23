@@ -406,8 +406,24 @@ class ZoneDimming {
         return true    ; auto-detect is always on; the Left / Right boxes override it
     }
 
+    static _MasterOn := true
+
     static _EditorOn() {
-        return ZoneDimming._DraftPerBrowser
+        return ZoneDimming._MasterOn && ZoneDimming._DraftPerBrowser
+    }
+
+    ; Browser tab's main toggle. The table is never disabled: SyncUiState only darkens and locks it
+    static SetMaster(on) {
+        ZoneDimming._MasterOn := !!on
+        rows := " PerBrowser LblProc CmbProc BtnSet BtnDel LblPx EdPx UdPx LblFe EdFe UdFe LblSL EdSL UdSL LblSR EdSR UdSR LblSH "
+        others := []
+        for key, ctl in ZoneDimming._Controls {
+            if (key != "ListView" && (key = "PerBrowser" || !InStr(rows, " " key " "))) {
+                others.Push(ctl)
+            }
+        }
+        SetControlsEnabled(others, on)
+        ZoneDimming.SyncUiState()
     }
 
         ; px adjustment (+ wider / - narrower) added to the detected sidebar width of this browser; 0 = none
@@ -658,7 +674,7 @@ static SyncUiState() {
 
         perOn := !!c["PerBrowser"].Value
         sideOn := c.Has("SideDim") && !!c["SideDim"].Value
-        enabled := perOn
+        enabled := perOn && ZoneDimming._MasterOn
 
         ; [flicker-fix] Same no-flash path as every other tab: all linked controls change state in ONE batch (SetControlsEnabled in
         ; Theme.ahk) and are repainted in ONE pass. Before, each control was enabled on its own, then the whole table was re-themed,
@@ -680,7 +696,7 @@ static SyncUiState() {
             }
         }
         SetControlsEnabled(rowCtrls, enabled)
-        SetControlsEnabled(sideCtrls, perOn && sideOn)
+        SetControlsEnabled(sideCtrls, enabled && sideOn)
 
         if c.Has("ListView") {
             ; Keep Win32 WS_DISABLED off so SysListView32 preserves its dark background instead of turning light grey

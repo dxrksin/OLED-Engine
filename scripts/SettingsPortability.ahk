@@ -227,16 +227,29 @@ SetCtl(ctrl, val) {
     ctrl.Redraw()
 }
 
-ResetGeneralTab(ui) {
-    global trayDraftRef, trayRefreshFn, Default_Media_Player_Processes, Default_Browser_Processes
-    SetCtl(ui.startWin, 0)
-    SetCtl(ui.startMin, 0)
+ResetAppsTab(ui) {
+    global Default_Media_Player_Processes, Default_Browser_Processes
     SetCtl(ui.share, 1)
-    SetCtl(ui.hideTray, 0)
     ui.comp.Value := ""
+    for , chk in ui.compSdr {
+        chk.Value := 0
+    }
     ui.excluded.Value := ""
     ui.players.Value := JoinArray(Default_Media_Player_Processes, ", ")
     ui.browsers.Value := JoinArray(Default_Browser_Processes, ", ")
+}
+
+ResetGeneralTab(ui) {
+    global trayDraftRef, trayRefreshFn
+    SetCtl(ui.startWin, 0)
+    SetCtl(ui.startMin, 0)
+    SetCtl(ui.hideTray, 0)
+    SetCtl(ui.dimChk, 0)
+    SetCtl(ui.wakeChk, 0)
+    ui.dimSound.Text := "Gentle Bell"
+    ui.wakeSound.Text := "Calm Rise"
+    SetCtl(ui.volume, 1)
+    ui.volumeTxt.Text := "2 / 4"
     trayDraftRef.Length := 0
     for item in GetDefaultTrayItems() {
         trayDraftRef.Push(item)
@@ -255,12 +268,6 @@ ResetCareTab(ui) {
     ui.style.Text := "Popup"
     ui.popupSound.Text := "Calm Rise"
     ui.popupMon.Value := MonitorGetPrimary()
-    SetCtl(ui.dimChk, 0)
-    SetCtl(ui.wakeChk, 0)
-    ui.dimSound.Text := "Gentle Bell"
-    ui.wakeSound.Text := "Calm Rise"
-    SetCtl(ui.volume, 1)
-    ui.volumeTxt.Text := "2 / 4"
     ui.syncDesk.Call()
     ui.syncRemind.Call()
     tb := TaskbarDimming.Ui
