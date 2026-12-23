@@ -8,9 +8,10 @@ body:
     attributes:
       label: OLED Engine Version
       description: Found in the bottom-left corner of OLED Engine or under Help / About.
-      placeholder: "e.g., 2.2.0"
+      placeholder: "e.g., v2.5.0"
     validations:
       required: true
+
   - type: input
     id: windows
     attributes:
@@ -19,6 +20,7 @@ body:
       placeholder: "e.g., Windows 11 25H2 (OS Build 26200.9974)"
     validations:
       required: true
+
   - type: input
     id: setup
     attributes:
@@ -27,23 +29,25 @@ body:
       placeholder: "e.g., RTX 4080, 27\" 1440p OLED + secondary 1080p monitor"
     validations:
       required: false
+
   - type: markdown
     attributes:
       value: |
         Thanks for suggesting a new feature! Please fill out the sections below so it is easy to review.
-  - type: textarea
-    id: problem
-    attributes:
-      label: Problem or use case
-      description: What are you trying to do, or what limitation are you running into?
-      placeholder: Describe the workflow or scenario...
-    validations:
-      required: true
+
   - type: textarea
     id: solution
     attributes:
-      label: Proposed solution
-      description: How would you like this to work?
+      label: What would you like OLED Engine to do?
+      description: "For example: a hotkey that dims only the second monitor."
+    validations:
+      required: true
+
+  - type: textarea
+    id: problem
+    attributes:
+      label: Why would it help?
+      description: "For example: I watch videos there while I work."
     validations:
       required: true
 
@@ -61,5 +65,5 @@ body:
     attributes:
       label: Existing issues
       options:
-        - label: I searched the existing issues and this has not been reported before.
+        - label: I checked, this has not been requested before.
           required: true
