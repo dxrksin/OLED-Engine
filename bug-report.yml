@@ -1,4 +1,3 @@
-.github/ISSUE_TEMPLATE/bug-report.yml 
 name: Bug Report
 description: Report a bug with OLED Engine and include system/diagnostic info.
 labels: ["bug"]
