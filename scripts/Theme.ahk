@@ -1879,6 +1879,13 @@ SkinControl(hwnd) {
         }
         kind := (name = "combobox") ? 1 : (name = "msctls_updown32") ? 2 : (name = "syslistview32") ? 4
             : (name = "msctls_hotkey32") ? 5 : 3
+        if (kind = 2) {    ; [spin-clip] the arrows sit on top of their number box: stop the box painting over them
+            if (buddy := SendMessage(0x046A, 0, 0, hwnd)) {    ; UDM_GETBUDDY
+                st := DllCall("GetWindowLongW", "Ptr", buddy, "Int", -16, "Int")
+                DllCall("SetWindowLongW", "Ptr", buddy, "Int", -16, "Int", st | 0x04000000)    ; WS_CLIPSIBLINGS
+                DllCall("SetWindowPos", "Ptr", hwnd, "Ptr", 0, "Int", 0, "Int", 0, "Int", 0, "Int", 0, "UInt", 0x13)    ; arrows to the top
+            }
+        }
         if (kind = 2) {    ; turn off native spin-button theme so Windows does not flash its own hover arrows
             DllCall("uxtheme\SetWindowTheme", "Ptr", hwnd, "Str", "", "Ptr", 0)
         }

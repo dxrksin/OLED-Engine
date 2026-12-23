@@ -177,9 +177,9 @@ MonSwContext(g, ctrl, *) {
     m.Disable(title)
     m.Add()
     m.Add("Rename...", (*) => MonSwRename(g, mIdx))
-    m.Add("This screen is OLED (label only)", (*) => MonSwToggleOled(mIdx))
+    m.Add("This screen is OLED", (*) => MonSwToggleOled(mIdx))
     if s.oled[mIdx]
-        m.Check("This screen is OLED (label only)")
+        m.Check("This screen is OLED")
     m.Show()
 }
 
@@ -233,6 +233,7 @@ MonSwBuildHeader(g, tabs, lay, darkMode) {
     s.pic := g.AddButton("x" (lay.bx + (lay.bw - barW) // 2) " y43 w" barW " h24", "")
     s.pic.SetFont("s8.5", "Segoe UI")
     s.pic.OnNotify(-12, OnMonSwDraw)
+    SliderSwallowErase(s.pic.Hwnd)    ; [no-flicker] the drawing fills the whole control, so never blank it first
     s.pic.OnEvent("Click", (*) => MonSwClick(MonSwHit()))
     s.pic.OnEvent("DoubleClick", (*) => MonSwClick(MonSwHit()))
     g.OnEvent("ContextMenu", MonSwContext)
@@ -243,13 +244,69 @@ MonSwClick(mIdx, *) {
     global SettingsGui
     if (mIdx = MonSw().sel)
         return
-    DllCall("SendMessage", "Ptr", SettingsGui.Hwnd, "UInt", 0x000B, "Ptr", 0, "Ptr", 0)
+    cover := MonSwCover(SettingsGui)    ; [no-flicker] a still picture hides the controls while they swap
+    ; [no-flicker] with the picture in place nothing else is needed. Redrawing the whole window here also wiped
+    ; the selector itself for a frame, so that is only done when there is no picture.
+    if !cover
+        DllCall("SendMessage", "Ptr", SettingsGui.Hwnd, "UInt", 0x000B, "Ptr", 0, "Ptr", 0)
     MonSwShow(mIdx, true)
-    DllCall("SendMessage", "Ptr", SettingsGui.Hwnd, "UInt", 0x000B, "Ptr", 1, "Ptr", 0)
-    DllCall("RedrawWindow", "Ptr", SettingsGui.Hwnd, "Ptr", 0, "Ptr", 0, "UInt", 0x0581)
-    MonSwAnimate()
+    if !cover {
+        DllCall("SendMessage", "Ptr", SettingsGui.Hwnd, "UInt", 0x000B, "Ptr", 1, "Ptr", 0)
+        DllCall("RedrawWindow", "Ptr", SettingsGui.Hwnd, "Ptr", 0, "Ptr", 0, "UInt", 0x0581)
+    }
     SetStatusBannerText(GetDefaultBannerForTab(1), true)
     LiveStatusApplyNow()
+    if cover {
+        ; finish every pending paint underneath, then take the picture away in one go
+        DllCall("RedrawWindow", "Ptr", SettingsGui.Hwnd, "Ptr", 0, "Ptr", 0, "UInt", 0x0180)    ; ALLCHILDREN | UPDATENOW
+        DllCall("dwmapi\DwmFlush")
+        cover.Destroy()
+    }
+    MonSwAnimate()
+}
+
+; A borderless picture of everything below the selector, laid exactly over it. Returns 0 if it could not be made
+; (the switch then happens as before).
+MonSwCover(owner) {
+    s := MonSw()
+    cover := 0, bmp := 0
+    oldCtx := DllCall("SetThreadDpiAwarenessContext", "Ptr", -4, "Ptr")    ; physical pixels throughout
+    try {
+        pr := Buffer(16, 0), cr := Buffer(16, 0), org := Buffer(8, 0)
+        DllCall("GetWindowRect", "Ptr", s.pic.Hwnd, "Ptr", pr)
+        DllCall("GetClientRect", "Ptr", owner.Hwnd, "Ptr", cr)
+        DllCall("ClientToScreen", "Ptr", owner.Hwnd, "Ptr", org)
+        x := NumGet(org, 0, "Int"), y := NumGet(pr, 12, "Int")
+        w := NumGet(cr, 8, "Int"), h := NumGet(org, 4, "Int") + NumGet(cr, 12, "Int") - y
+        if (w > 0 && h > 0) {
+            ToolTip()
+            scr := DllCall("GetDC", "Ptr", 0, "Ptr")
+            dc := DllCall("CreateCompatibleDC", "Ptr", scr, "Ptr")
+            bmp := DllCall("CreateCompatibleBitmap", "Ptr", scr, "Int", w, "Int", h, "Ptr")
+            old := DllCall("SelectObject", "Ptr", dc, "Ptr", bmp, "Ptr")
+            DllCall("BitBlt", "Ptr", dc, "Int", 0, "Int", 0, "Int", w, "Int", h, "Ptr", scr, "Int", x, "Int", y, "UInt", 0x00CC0020)
+            DllCall("SelectObject", "Ptr", dc, "Ptr", old)
+            DllCall("DeleteDC", "Ptr", dc)
+            DllCall("ReleaseDC", "Ptr", 0, "Ptr", scr)
+            cover := Gui("-Caption +ToolWindow -DPIScale +E0x08000000 +Owner" owner.Hwnd)
+            cover.MarginX := 0, cover.MarginY := 0
+            cover.AddPicture("x0 y0 w" w " h" h, "HBITMAP:" bmp)    ; the control owns the bitmap now
+            bmp := 0
+            DllCall("dwmapi\DwmSetWindowAttribute", "Ptr", cover.Hwnd, "UInt", 3, "Int*", 1, "UInt", 4)    ; no open / close animation
+            cover.Show("NA x" x " y" y " w" w " h" h)
+            DllCall("UpdateWindow", "Ptr", cover.Hwnd)
+            DllCall("dwmapi\DwmFlush")
+        }
+    } catch {
+        if cover
+            cover.Destroy()
+        cover := 0
+    }
+    if bmp
+        DllCall("DeleteObject", "Ptr", bmp)
+    if oldCtx
+        DllCall("SetThreadDpiAwarenessContext", "Ptr", oldCtx, "Ptr")
+    return cover
 }
 
 ; Only call while tab 1 is the current tab.
@@ -271,6 +328,10 @@ MonSwShow(mIdx, animate := false) {
     if s.shown.Has(mIdx) {
         for i, c in s.pages[mIdx]
             c.Visible := s.shown[mIdx][i]
+        for c in s.pages[mIdx] {    ; [spin-clip] arrows last, once their number boxes are back
+            if (c.Type = "UpDown")
+                DllCall("InvalidateRect", "Ptr", c.Hwnd, "Ptr", 0, "Int", 0)
+        }
     }
     s.sel := mIdx
     for ref in LiveStatusRefs
@@ -294,4 +355,6 @@ MonSwSave() {
             try IniDelete(IniPath, "MonitorNames", id)    ; name cleared: back to "Monitor N"
         IniWrite(s.oled[mIdx], IniPath, "MonitorOled", id)
     }
+    RefreshTrackCommit()
+    try RefreshTrackButton().Text := RefreshTrackedLabel()    ; [oled-track] newly marked screens show up at once
 }

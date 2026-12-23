@@ -507,10 +507,12 @@ tPopupMon := g.AddText("x42 y188 +0x100", "Popup Monitor")
     txtRefreshLeft := g.AddText("x" lay.c2x " y124 w" lay.colW " h20 +0x100", "")
     StyleControlTheme(txtRefreshLeft, UI_Dark_Mode, true)
     CareRefreshBarStart(barRefresh, txtRefreshLeft)
+    RefreshTrackPending().Clear()    ; a new window starts from what is saved
     btnTrack := g.AddButton("x" lay.c2x " y156 w" lay.colW " h24", RefreshTrackedLabel())
     StyleControlTheme(btnTrack, UI_Dark_Mode)
-    RegisterTip(btnTrack, "Tick your OLED monitors. Active time counts while any ticked monitor is on and not blacked out. Saved as soon as you tick.")
+    RegisterTip(btnTrack, "Screens marked OLED are ticked automatically; untick any you do not want. Active time counts while any ticked monitor is on and not blacked out. Press Apply to save.")
     btnTrack.OnEvent("Click", (*) => ShowRefreshTrackMenu(btnTrack))
+    RefreshTrackButton(btnTrack)
 
     CareUiRefs := Map(
         "box", boxCareRefresh,
@@ -1657,7 +1659,7 @@ BgrSwap(c) => ((c & 0xFF) << 16) | (c & 0xFF00) | ((c >> 16) & 0xFF)
 
 ; [refresh-track] monitor numbers counted for the pixel refresh reminder (saved in the care state file; default: main monitor)
 RefreshTrackedMonitors(newList := unset) {
-    global CareStateIniPath
+    global CareStateIniPath, IniPath
     static list := ""
     if IsSet(newList) {
         list := newList
@@ -1677,18 +1679,62 @@ RefreshTrackedMonitors(newList := unset) {
         }
     }
     count := GetDetectedMonitorCount()
-    out := []
+    ; [oled-track] the saved ticks (main monitor when nothing is saved yet) plus every screen marked OLED,
+    ; minus the screens the user has unticked
+    want := Map()
     for i in list {
-        if (i >= 1 && i <= count) {
-            out.Push(i)
+        want[i] := true
+    }
+    if !list.Length {
+        want[MonitorGetPrimary()] := true
+    }
+    out := []
+    Loop count {
+        id := MonSwHardwareId(A_Index)
+        oled := "0", off := "0"
+        try oled := IniRead(IniPath, "MonitorOled", id, "0")
+        try off := IniRead(CareStateIniPath, "Care", "TrackOff_" id, "0")
+        if (off != "1" && (want.Has(A_Index) || oled = "1")) {
+            out.Push(A_Index)
         }
     }
     return out.Length ? out : [MonitorGetPrimary()]
 }
 
+; The "Tracked monitors" button of the open Settings window (so Apply can refresh its text)
+RefreshTrackButton(btn := unset) {
+    static ref := 0
+    if IsSet(btn) {
+        ref := btn
+    }
+    return ref
+}
+
+; [oled-track] ticks changed in the open Settings window that Apply has not saved yet (monitor number -> ticked)
+RefreshTrackPending() {
+    static m := Map()
+    return m
+}
+
+; What the button and its menu show: the saved ticks with the unsaved changes on top
+TrackedShown() {
+    saved := Map()
+    for i in RefreshTrackedMonitors() {
+        saved[i] := true
+    }
+    pend := RefreshTrackPending()
+    out := []
+    Loop GetDetectedMonitorCount() {
+        if (pend.Has(A_Index) ? pend[A_Index] : saved.Has(A_Index)) {
+            out.Push(A_Index)
+        }
+    }
+    return out
+}
+
 RefreshTrackedLabel() {
     text := ""
-    for i in RefreshTrackedMonitors() {
+    for i in TrackedShown() {
         text .= (text = "" ? "" : ", ") i
     }
     return "Tracked monitors: " text "  ▾"
@@ -1697,10 +1743,11 @@ RefreshTrackedLabel() {
 ShowRefreshTrackMenu(btn) {
     m := Menu()
     Loop GetDetectedMonitorCount() {
-        label := "Monitor " A_Index " (" GetFriendlyMonitorName(A_Index) ")"
-        m.Add(label, ToggleRefreshTrack.Bind(A_Index, btn))
-        for i in RefreshTrackedMonitors() {
-            if (i = A_Index) {
+        mon := A_Index    ; the inner for-loop below has its own A_Index
+        label := "Monitor " mon " (" GetFriendlyMonitorName(mon) ")"
+        m.Add(label, ToggleRefreshTrack.Bind(mon, btn))
+        for i in TrackedShown() {
+            if (i = mon) {
                 m.Check(label)
             }
         }
@@ -1709,19 +1756,52 @@ ShowRefreshTrackMenu(btn) {
 }
 
 ToggleRefreshTrack(idx, btn, *) {
-    out := [], had := false
-    for i in RefreshTrackedMonitors() {
+    shown := TrackedShown()
+    had := false
+    for i in shown {
         if (i = idx) {
             had := true
-        } else {
-            out.Push(i)
         }
     }
-    if !had {
-        out.Push(idx)
+    if (had && shown.Length = 1) {    ; at least one monitor stays tracked
+        return
     }
-    if out.Length {    ; at least one monitor stays tracked
-        RefreshTrackedMonitors(out)
-        btn.Text := RefreshTrackedLabel()
+    RefreshTrackPending()[idx] := !had
+    btn.Text := RefreshTrackedLabel()
+    MarkSettingsDirty()
+}
+
+; Apply / Save: writes the unsaved ticks. Only screens the user ticked go into the saved list, so a screen that was
+; ticked just because it is marked OLED drops off again when the mark is removed.
+RefreshTrackCommit() {
+    global CareStateIniPath
+    pend := RefreshTrackPending()
+    if !pend.Count {
+        return
     }
+    text := ""
+    try text := IniRead(CareStateIniPath, "Care", "TrackedMonitors", "")
+    want := Map()
+    for part in StrSplit(text, ",", " ") {
+        if IsInteger(part) {
+            want[Integer(part)] := true
+        }
+    }
+    if !want.Count {
+        want[MonitorGetPrimary()] := true
+    }
+    for idx, on in pend {
+        try IniWrite(on ? "0" : "1", CareStateIniPath, "Care", "TrackOff_" MonSwHardwareId(idx))
+        if on {
+            want[idx] := true
+        } else if want.Has(idx) {
+            want.Delete(idx)
+        }
+    }
+    list := []
+    for idx, _ in want {
+        list.Push(idx)
+    }
+    pend.Clear()
+    RefreshTrackedMonitors(list)
 }
