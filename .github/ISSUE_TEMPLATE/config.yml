@@ -1,5 +1,1 @@
 blank_issues_enabled: false
-contact_links:
-  - name: Security issue
-    url: https://github.com/dxrksin/OLED-Engine/security/advisories/new
-    about: Report a security problem privately. Please do not open a public issue for it.
