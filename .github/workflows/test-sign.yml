@@ -18,7 +18,7 @@ jobs:
       - name: Compile AHK v2 script
         uses: MohamedSaidSallam/AHK2Exe-GitHub-Action@v1
         with:
-          in: '"Oled Engine.ahk"'
+          in: '`"Oled Engine.ahk`"'
           out: OLED-Engine.exe
 
       - name: Upload unsigned exe
