@@ -64,8 +64,8 @@ Set the paths on the **Automation** tab.
 - Windows may show a SmartScreen or antivirus warning for new or unsigned builds. Each release lists a SHA256 hash you can verify in PowerShell:
   ```powershell
   Get-FileHash .\OLED-Engine.exe
-
-  ## Code signing policy
+  
+ ## Code signing policy
 
 Free code signing provided by [SignPath.io](https://about.signpath.io/), certificate by [SignPath Foundation](https://signpath.org/).
 
