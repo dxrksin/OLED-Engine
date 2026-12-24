@@ -44,7 +44,7 @@
 2. Put it in a folder you own, such as `Documents\OLED-Engine` or `C:\Tools\OLED-Engine` (avoid `C:\Program Files`).
 3. Run `OLED-Engine.exe`.
 
-> **Portable by default:** On first run, OLED Engine creates `config`, `logs`, and `backups` folders next to the `.exe`. Your settings live in `config` — to move the app, just move the whole folder.
+> **Portable by default:** On first run, OLED Engine creates `config`, `logs`, and `backups` folders next to the `.exe`. Your settings live in `config` , to move the app, just move the whole folder.
 
 ## Updating
 
