@@ -1,0 +1,51 @@
+name: SignPath Test Sign
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  actions: read
+
+jobs:
+  build-and-sign:
+    runs-on: windows-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v5
+
+      - name: Compile AHK v2 script
+        uses: MohamedSaidSallam/AHK2Exe-GitHub-Action@v1
+        with:
+          in: Oled Engine.ahk
+          out: OLED-Engine.exe
+
+      - name: Upload unsigned exe
+        id: upload-unsigned
+        uses: actions/upload-artifact@v7
+        with:
+          name: OLED-Engine-unsigned
+          path: OLED-Engine.exe
+          archive: false
+
+      - name: Submit SignPath test signing request
+        id: sign-exe
+        uses: signpath/github-action-submit-signing-request@f6d04783b4569d051e0c80105fe66e82819d0092 # v3.0
+        with:
+          api-token: ${{ secrets.SIGNPATH_API_TOKEN }}
+          organization-id: ${{ vars.SIGNPATH_ORGANIZATION_ID }}
+          project-slug: OLED-Engine
+          signing-policy-slug: test-signing
+          artifact-configuration-slug: initial
+          github-artifact-id: ${{ steps.upload-unsigned.outputs.artifact-id }}
+          skip-decompress: true
+          wait-for-completion: true
+          wait-for-completion-timeout-in-seconds: 600
+          output-artifact-directory: ${{ runner.temp }}/signed
+
+      - name: Upload signed exe
+        uses: actions/upload-artifact@v7
+        with:
+          name: OLED-Engine-signed
+          path: ${{ runner.temp }}/signed/*
