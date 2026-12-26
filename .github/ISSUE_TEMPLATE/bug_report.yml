@@ -1,0 +1,66 @@
+name: Bug report
+description: Report a problem or unexpected behavior in OLED Engine
+title: "[Bug]: "
+labels: ["bug"]
+body:
+  - type: input
+    id: version
+    attributes:
+      label: OLED Engine version
+      placeholder: v2.6.0
+    validations:
+      required: true
+
+  - type: input
+    id: windows
+    attributes:
+      label: Windows version
+      placeholder: Windows 11 26H2 (OS Build 26300.10251)
+    validations:
+      required: true
+
+  - type: textarea
+    id: doing
+    attributes:
+      label: 1. What were you doing?
+    validations:
+      required: true
+
+  - type: textarea
+    id: wrong
+    attributes:
+      label: 2. What went wrong?
+    validations:
+      required: true
+
+  - type: dropdown
+    id: frequency
+    attributes:
+      label: 3. How often does it happen?
+      options:
+        - Not sure
+        - Just once
+        - Sometimes
+        - Every time
+    validations:
+      required: true
+
+  - type: textarea
+    id: diagnostics
+    attributes:
+      label: Diagnostic report
+      description: Added by OLED Engine.
+
+  - type: textarea
+    id: log
+    attributes:
+      label: Log
+      description: Added by OLED Engine, with personal details removed. Read it once before sharing.
+
+  - type: checkboxes
+    id: confirm
+    attributes:
+      label: Existing issues
+      options:
+        - label: "I checked: this has not been reported before"
+          required: true
