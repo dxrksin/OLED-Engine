@@ -2,7 +2,6 @@
     attributes:
       value: |
         **Tip:** Please submit this from inside **OLED Engine** (Help / About) when possible so your version, diagnostics, and logs are filled in automatically.
-
 name: Bug report
 description: Report a problem or unexpected behavior in OLED Engine
 title: "[Bug]: "
