@@ -1,19 +1,3 @@
-this.OpenIssue(p, status, "bug-report.yml", "[Bug]: " wrong.Value, [
-    ["app-version", ver.Value],
-    ["windows-build", win.Value],
-    ["gpu-display", this.Setup()],
-    ["steps", "What I was doing:`n" filled(doing) "`n`nWhat went wrong:`n" filled(wrong) "`n`nHow often: " often.Text],
-    ["diagnostics", StrReplace(info.Value "`n`n" log.Value, "``````text", "")]
-], build())
-```[cite: 10]
-
-1. **Filename:** It expects **`bug-report.yml`** (with a hyphen), not `bug_report.yml` (underscore)[cite: 10].
-2. **Field IDs:** It sends `app-version`, `windows-build`, `gpu-display`, `steps`, and `diagnostics` (which combines both the diagnostic report and the log together)[cite: 10].
-
-### Fix: rename & replace with this exact file
-On GitHub, rename `.github/ISSUE_TEMPLATE/bug_report.yml` to **`.github/ISSUE_TEMPLATE/bug-report.yml`** (with a hyphen) and replace its contents with this:
-
-```yaml
 name: Bug report
 description: Report a problem or unexpected behavior in OLED Engine
 title: "[Bug]: "
@@ -26,36 +10,31 @@ body:
       placeholder: v2.6.0
     validations:
       required: true
-
   - type: input
     id: windows-build
     attributes:
-      label: Windows version & build
+      label: Windows version and build
       placeholder: Windows 11 26H2 (OS Build 26300.10251)
     validations:
       required: true
-
   - type: input
     id: gpu-display
     attributes:
-      label: GPU & monitor setup
+      label: GPU and monitor setup
       placeholder: NVIDIA GeForce RTX 3090, 2 monitor(s)
-
   - type: textarea
     id: steps
     attributes:
-      label: What happened & steps to reproduce
+      label: What happened and steps to reproduce
       description: What you were doing, what went wrong, and how often it happens.
     validations:
       required: true
-
   - type: textarea
     id: diagnostics
     attributes:
-      label: Diagnostic report & log
+      label: Diagnostic report and log
       description: Filled in by OLED Engine, with personal details removed. Read it once before sharing.
       render: text
-
   - type: checkboxes
     id: confirm
     attributes:
