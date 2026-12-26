@@ -1,10 +1,26 @@
+this.OpenIssue(p, status, "bug-report.yml", "[Bug]: " wrong.Value, [
+    ["app-version", ver.Value],
+    ["windows-build", win.Value],
+    ["gpu-display", this.Setup()],
+    ["steps", "What I was doing:`n" filled(doing) "`n`nWhat went wrong:`n" filled(wrong) "`n`nHow often: " often.Text],
+    ["diagnostics", StrReplace(info.Value "`n`n" log.Value, "``````text", "")]
+], build())
+```[cite: 10]
+
+1. **Filename:** It expects **`bug-report.yml`** (with a hyphen), not `bug_report.yml` (underscore)[cite: 10].
+2. **Field IDs:** It sends `app-version`, `windows-build`, `gpu-display`, `steps`, and `diagnostics` (which combines both the diagnostic report and the log together)[cite: 10].
+
+### Fix: rename & replace with this exact file
+On GitHub, rename `.github/ISSUE_TEMPLATE/bug_report.yml` to **`.github/ISSUE_TEMPLATE/bug-report.yml`** (with a hyphen) and replace its contents with this:
+
+```yaml
 name: Bug report
 description: Report a problem or unexpected behavior in OLED Engine
 title: "[Bug]: "
 labels: ["bug"]
 body:
   - type: input
-    id: version
+    id: app-version
     attributes:
       label: OLED Engine version
       placeholder: v2.6.0
@@ -12,50 +28,33 @@ body:
       required: true
 
   - type: input
-    id: windows
+    id: windows-build
     attributes:
-      label: Windows version
+      label: Windows version & build
       placeholder: Windows 11 26H2 (OS Build 26300.10251)
     validations:
       required: true
 
-  - type: textarea
-    id: doing
+  - type: input
+    id: gpu-display
     attributes:
-      label: 1. What were you doing?
-    validations:
-      required: true
+      label: GPU & monitor setup
+      placeholder: NVIDIA GeForce RTX 3090, 2 monitor(s)
 
   - type: textarea
-    id: wrong
+    id: steps
     attributes:
-      label: 2. What went wrong?
-    validations:
-      required: true
-
-  - type: dropdown
-    id: frequency
-    attributes:
-      label: 3. How often does it happen?
-      options:
-        - Not sure
-        - Just once
-        - Sometimes
-        - Every time
+      label: What happened & steps to reproduce
+      description: What you were doing, what went wrong, and how often it happens.
     validations:
       required: true
 
   - type: textarea
     id: diagnostics
     attributes:
-      label: Diagnostic report
-      description: Added by OLED Engine.
-
-  - type: textarea
-    id: log
-    attributes:
-      label: Log
-      description: Added by OLED Engine, with personal details removed. Read it once before sharing.
+      label: Diagnostic report & log
+      description: Filled in by OLED Engine, with personal details removed. Read it once before sharing.
+      render: text
 
   - type: checkboxes
     id: confirm
