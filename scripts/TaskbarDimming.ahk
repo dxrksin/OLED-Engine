@@ -557,6 +557,15 @@ class TaskbarDimming {
     ; ==========================================================================
     ; Taskbar discovery
     ; ==========================================================================
+    static IsTaskbarWindow(hwnd) {
+        name := Buffer(64 * 2)
+        if !DllCall("GetClassNameW", "Ptr", hwnd, "Ptr", name, "Int", 64) {
+            return false
+        }
+        cls := StrGet(name, "UTF-16")
+        return (cls = "Shell_TrayWnd" || cls = "Shell_SecondaryTrayWnd")
+    }
+
     static SyncTaskbars() {
         this.AutoHideOn := this.QueryAutoHide()
         found := Map()
@@ -584,15 +593,11 @@ class TaskbarDimming {
             }
             ; Start can cause window enumeration to omit a taskbar that still exists.
             ; Check the tracked handle directly before discarding its overlay.
-            name := Buffer(64 * 2)
-            if DllCall("GetClassNameW", "Ptr", hwnd, "Ptr", name, "Int", 64) {
-                cls := StrGet(name, "UTF-16")
-                if (cls = "Shell_TrayWnd" || cls = "Shell_SecondaryTrayWnd") {
-                    monIdx := this.MonitorIndexOf(hwnd)
-                    if (monIdx && this.IsMonitorEnabled(monIdx)) {
-                        found[hwnd] := monIdx
-                        continue
-                    }
+            if this.IsTaskbarWindow(hwnd) {
+                monIdx := this.MonitorIndexOf(hwnd)
+                if (monIdx && this.IsMonitorEnabled(monIdx)) {
+                    found[hwnd] := monIdx
+                    continue
                 }
             }
             gone.Push(hwnd)

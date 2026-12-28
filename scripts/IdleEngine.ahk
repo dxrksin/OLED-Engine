@@ -148,6 +148,7 @@ CheckIdleActivityCore(resetBaseline) {
     ; Keep desktop icons hidden even if Explorer / WorkerW refreshes and resets their layered alpha
         SafeRun(EnforceDesktopIconAlpha.Bind(now), "icon enforce")
     SafeRun(ExtraOverlayFailsafe.Bind(now), "overlay failsafe")
+    SafeRun(KeepMonitorOverlaysAboveTaskbars, "monitor overlay order")
 
  static extraSwitchedToSdr := Map()
     compRunningNow := IsCompGameRunning()

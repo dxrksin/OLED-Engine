@@ -2,13 +2,7 @@
 ; MonitorOverlays.ahk  -  The black overlay windows: Monitor 1 and Monitors 2-5 dim / blackout, fades, manual blackout
 ;
 ; Part of OLED Engine. Included by OLED_Engine.ahk (see its "FEATURE MODULES" block);
-; do not run this file on its own. The code below was moved out of OLED_Engine.ahk unchanged.
-;
-; Functions (13):
-;   SetManualBlackout, StartPrimaryOverlayFade, StepPrimaryOverlayFade, ApplyPrimaryOverlayAlpha,
-;   PositionPrimaryOverlay, StartExtraFade, ExtraEntryAlpha, StepExtraFade, FinishExtraFade,
-;   ApplyExtraDimmerScaledAlphas, ExtraOverlayFailsafe, EnsureExtraDimmerGuis, DestroyExtraDimmerGuis
-; Settings-window UI moved here from OLED_Engine.ahk (unchanged): PreviewPrimaryDim, EndPrimaryPreview, PreviewSingleExtraMonitor, EndExtraPreview
+; do not run this file on its own.
 ; ==============================================================================
 
 SetManualBlackout(enable) {
@@ -122,10 +116,42 @@ PositionPrimaryOverlay() {
     }
 }
 
-; [fullscreen-fix] Show() alone does not lift an already-topmost overlay above a fullscreen game that is also topmost. Re-asserting HWND_TOPMOST
-; (no activate / move / resize) runs only when a dim starts, so it costs nothing while gaming.
+; Reorder only. A wake that hides the overlay must never be undone by this call.
 RaiseOverlayTopmost(hwnd) {
-    DllCall("SetWindowPos", "Ptr", hwnd, "Ptr", -1, "Int", 0, "Int", 0, "Int", 0, "Int", 0, "UInt", 0x0053)    ; SWP_NOSIZE | SWP_NOMOVE | SWP_NOACTIVATE | SWP_SHOWWINDOW
+    DllCall("SetWindowPos", "Ptr", hwnd, "Ptr", -1, "Int", 0, "Int", 0, "Int", 0, "Int", 0, "UInt", 0x0013)    ; SWP_NOSIZE | SWP_NOMOVE | SWP_NOACTIVATE
+}
+
+; Explorer can raise a taskbar after a dim starts, even when both windows are topmost.
+KeepMonitorOverlaysAboveTaskbars() {
+    global PrimaryOverlayGui, targetPrimaryAlpha, ExtraDimmerGuis, targetExtraAlpha
+    if (targetPrimaryAlpha > 0) {
+        KeepOverlayAboveTaskbar(PrimaryOverlayGui.Hwnd)
+    }
+    if (targetExtraAlpha > 0) {
+        for entry in ExtraDimmerGuis {
+            if (!entry.removing && entry.curA > 0) {
+                KeepOverlayAboveTaskbar(entry.gui.Hwnd)
+            }
+        }
+    }
+}
+
+KeepOverlayAboveTaskbar(hwnd) {
+    above := hwnd
+    Loop 300 {
+        above := DllCall("GetWindow", "Ptr", above, "UInt", 3, "Ptr")    ; GW_HWNDPREV
+        if !above {
+            return
+        }
+        if (!DllCall("IsWindowVisible", "Ptr", above) || !TaskbarDimming.IsTaskbarWindow(above)) {
+            continue
+        }
+        mon := DllCall("MonitorFromWindow", "Ptr", above, "UInt", 0, "Ptr")
+        if (mon && mon = DllCall("MonitorFromWindow", "Ptr", hwnd, "UInt", 0, "Ptr")) {
+            RaiseOverlayTopmost(hwnd)
+            return
+        }
+    }
 }
 
 StartExtraFade(alphaTarget, customFadeMs := -1, previewMonIdx := 0) {
